@@ -10,6 +10,7 @@
     "Ready For Pickup"
   ],
   "upcoming_statuses": ["New Work Request", "Scheduled"],
+  "work_done_statuses": ["Completed / File Review", "Ready For Pickup"],
   "techs": ["Matt O.", "Brad O.", "Colin O.", "Jacob M.", "Tom D.", "Alex W."],
   "default_tech_hours": 8,
   "appointment_days_ahead": 90,

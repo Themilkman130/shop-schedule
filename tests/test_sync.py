@@ -2,13 +2,14 @@
 import unittest
 from datetime import datetime, timezone
 
-from shop_sync.sync import desired_state, labor_summary, pencil_matches, plan_writes
+from shop_sync.sync import desired_state, done_lines, done_today, labor_summary, pencil_matches, plan_writes
 from zoneinfo import ZoneInfo
 
 CFG = {
     "timezone": "America/Los_Angeles",
     "in_shop_statuses": ["Diagnosis", "Parts Hold", "In Progress", "Ready For Pickup"],
     "upcoming_statuses": ["New Work Request", "Scheduled"],
+    "work_done_statuses": ["Ready For Pickup"],
     "techs": ["Ann B.", "Cal D."],
     "default_tech_hours": 8,
     "appointment_days_ahead": 90,
@@ -87,6 +88,23 @@ class LaborTests(unittest.TestCase):
         self.assertEqual(lab["unassignedHours"], 1.0)  # a named non-tech stays unassigned
         self.assertEqual(labor_summary(lines, {"u1": "Ann B."})["unassignedHours"], 3.0)
 
+    def test_completed_lines_count_as_done(self):
+        lab = labor_summary(snapshot()["services"]["o-101"], {"u1": "Ann B.", "u2": "Cal D."})
+        self.assertEqual(lab["smHoursDone"], 1.0)  # the ticked 1 h line; deferred work isn't counted
+
+    def test_work_done_status_clears_every_line(self):
+        lab = labor_summary(snapshot()["services"]["o-101"], {"u1": "Ann B.", "u2": "Cal D."}, work_done=True)
+        self.assertEqual((lab["smHoursLeft"], lab["smHoursDone"], lab["techHours"], lab["unassignedHours"]),
+                         (0.0, 8.0, {}, 0.0))
+
+    def test_done_lines_keyed_by_labor_id(self):
+        svcs = [{"labors": [{"id": "L1", "hours": 2, "technicianId": "u1", "completed": True},
+                            {"hours": 1.5, "technicianId": None, "completed": True},
+                            {"id": "L3", "hours": 3, "technicianId": "u1", "completed": False}]}]
+        self.assertEqual(done_lines("o-9", svcs, {"u1": "Ann B."}, "Cal D."),
+                         {"L1": ["Ann B.", 2.0], "o-9:0:1": ["Cal D.", 1.5]})
+        self.assertEqual(sorted(done_lines("o-9", svcs, {"u1": "Ann B."}, work_done=True)), ["L1", "L3", "o-9:0:1"])
+
 
 class DesiredTests(unittest.TestCase):
     def setUp(self):
@@ -99,14 +117,46 @@ class DesiredTests(unittest.TestCase):
         self.assertEqual(v["tech"], "Cal D.")  # most hours left
         self.assertEqual(v["orderTechs"], ["Ann B.", "Cal D."])
 
+    def test_car_keeps_its_booked_arrival(self):
+        # a2 is o-101's appointment: the car arrived, so the appointment is gone but its time stays on the car
+        self.assertEqual(self.d["vehicles"]["sm-o-o-101"]["apptStart"], "2026-11-05T16:00:00Z")
+
     def test_appointments_skip_arrived_and_cancelled(self):
         self.assertEqual(sorted(self.d["appointments"]), ["sm-a-a1", "sm-a-a3"])
         a1 = self.d["appointments"]["sm-a-a1"]
         self.assertEqual((a1["hours"], a1["authHours"], a1["tech"], a1["day"]), (4.0, 0.0, "Ann B.", "2026-11-06"))
         self.assertEqual(self.d["appointments"]["sm-a-a3"]["customer"], "Acme Fleet")
 
+    def test_car_in_work_done_status_has_no_hours_left(self):
+        sm = snapshot()
+        sm["orders"][0]["workflowStatusId"] = "w5"  # Ready For Pickup, with lines nobody ticked
+        d = desired_state(sm, CFG)
+        v = d["vehicles"]["sm-o-o-101"]
+        self.assertEqual((v["smHoursLeft"], v["smHoursDone"], v["techHours"]), (0.0, 8.0, {}))
+        self.assertEqual(sorted(d["doneLines"]), [f"o-101:{i}:{j}" for i, j in ((0, 0), (0, 1), (0, 2), (1, 0), (1, 1))])
+
     def test_tech_names_tolerate_spacing(self):
         self.assertEqual(self.d["techLabels"], ["Ann B.", "Cal D."])
+
+
+class DoneTodayTests(unittest.TestCase):
+    def test_first_run_only_records_what_is_already_done(self):
+        d = done_today(None, {"a": ["Ann B.", 2.0]}, "2026-11-05")
+        self.assertEqual((d["techs"], d["lines"], d["known"]), ({}, {}, ["a"]))
+
+    def test_newly_done_lines_count_once(self):
+        d1 = done_today(None, {"a": ["Ann B.", 2.0]}, "2026-11-05")
+        d2 = done_today(d1, {"a": ["Ann B.", 2.0], "b": ["Ann B.", 5.5], "c": ["", 1.0]}, "2026-11-05")
+        self.assertEqual(d2["techs"], {"": 1.0, "Ann B.": 5.5})
+        d3 = done_today(d2, {"a": ["Ann B.", 2.0], "b": ["Ann B.", 5.5], "c": ["", 1.0],
+                             "d": ["Ann B.", 4.0]}, "2026-11-05")
+        self.assertEqual(d3["techs"], {"": 1.0, "Ann B.": 9.5})  # over an 8 h day: shown as it is
+        self.assertEqual(done_today(d3, {"a": ["Ann B.", 2.0]}, "2026-11-05")["techs"], d3["techs"])  # car left: hours stay
+
+    def test_new_day_starts_at_zero(self):
+        d1 = done_today({"day": "2026-11-04", "known": ["a"], "lines": {"x": ["Ann B.", 3.0]}},
+                        {"a": ["Ann B.", 2.0], "b": ["Cal D.", 1.0]}, "2026-11-05")
+        self.assertEqual((d1["day"], d1["techs"]), ("2026-11-05", {"Cal D.": 1.0}))
 
 
 class PencilTests(unittest.TestCase):
@@ -188,6 +238,13 @@ class PlanTests(unittest.TestCase):
                 docs[w["doc_id"]].update(w["data"])
         second = plan_writes(d, b, self.versions(b), CFG, NOW)
         self.assertEqual([(w["collection"], w["doc_id"]) for w in self.writes(second)], [("config", "sync")])
+
+    def test_hours_done_today_written_to_config(self):
+        b = self.board()
+        b["config"]["done"] = {"day": "2026-11-05", "known": [], "lines": {}, "techs": {}}
+        w = next(w for w in self.writes(plan_writes(desired_state(snapshot(), CFG), b, self.versions(b), CFG, NOW))
+                 if (w["collection"], w["doc_id"]) == ("config", "done"))
+        self.assertEqual((w["op"], w["if_version"], w["data"]["techs"]), ("set", 4, {"Ann B.": 1.0}))
 
     def test_missing_version_is_an_error(self):
         b = self.board()

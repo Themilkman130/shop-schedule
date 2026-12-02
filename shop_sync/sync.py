@@ -45,44 +45,73 @@ def local_day(ts, tz: ZoneInfo):
 
 # ---------------------------------------------------------------- labor
 
-def labor_summary(services: list[dict], tech_for: dict[str, str], fallback: str = "") -> dict:
-    """Hours not yet done, split per board tech and authorized / not.
+def _labor_lines(services: list[dict]):
+    """(service index, line index, service, line) for work happening on this visit.
 
     Deferred or recommended services are skipped: that work isn't happening on
-    this visit. A line with no tech goes to `fallback` (the order's only
-    assigned tech, if it has exactly one). Labor for anyone not on the board's
-    tech list is unassigned.
+    this visit. Lines with no hours are skipped too.
     """
-    techs: dict[str, dict] = {}
-    left = auth = un = un_auth = 0.0
-    for s in services or []:
+    for si, s in enumerate(services or []):
         if s.get("deferredDate") or s.get("recommended") or s.get("hidden"):
             continue
+        for li, line in enumerate(s.get("labors") or []):
+            if float(line.get("hours") or 0) > 0:
+                yield si, li, s, line
+
+
+def labor_summary(services: list[dict], tech_for: dict[str, str], fallback: str = "",
+                  work_done: bool = False) -> dict:
+    """Hours not yet done, split per board tech and authorized / not.
+
+    A line with no tech goes to `fallback` (the order's only assigned tech, if
+    it has exactly one). Labor for anyone not on the board's tech list is
+    unassigned. `work_done` (the order is in a work-done status such as
+    Completed / File Review) counts every line as done, even ones nobody ticked.
+    """
+    techs: dict[str, dict] = {}
+    left = auth = un = un_auth = done = 0.0
+    for _, _, s, line in _labor_lines(services):
         is_auth = s.get("authorizationStatus") == "Authorized"
-        for line in s.get("labors") or []:
-            if line.get("completed"):
-                continue
-            h = float(line.get("hours") or 0)
-            if h <= 0:
-                continue
-            left += h
-            auth += h if is_auth else 0
-            tid = line.get("technicianId")
-            name = tech_for.get(tid) if tid else fallback
-            if name:
-                t = techs.setdefault(name, {"left": 0.0, "auth": 0.0})
-                t["left"] += h
-                t["auth"] += h if is_auth else 0
-            else:
-                un += h
-                un_auth += h if is_auth else 0
+        h = float(line.get("hours") or 0)
+        if work_done or line.get("completed"):
+            done += h
+            continue
+        left += h
+        auth += h if is_auth else 0
+        tid = line.get("technicianId")
+        name = tech_for.get(tid) if tid else fallback
+        if name:
+            t = techs.setdefault(name, {"left": 0.0, "auth": 0.0})
+            t["left"] += h
+            t["auth"] += h if is_auth else 0
+        else:
+            un += h
+            un_auth += h if is_auth else 0
     return {
         "smHoursLeft": r2(left),
+        "smHoursDone": r2(done),
         "smAuthHoursLeft": r2(auth),
         "techHours": {k: {"left": r2(v["left"]), "auth": r2(v["auth"])} for k, v in sorted(techs.items())},
         "unassignedHours": r2(un),
         "unassignedAuthHours": r2(un_auth),
     }
+
+
+def done_lines(order_id: str, services: list[dict], tech_for: dict[str, str], fallback: str = "",
+               work_done: bool = False) -> dict[str, list]:
+    """Every labor line on the order that is done: {line key: [tech or "", hours]}.
+
+    The key is ShopMonkey's labor id when there is one. `work_done` counts every
+    line, as in labor_summary.
+    """
+    out = {}
+    for si, li, _, line in _labor_lines(services):
+        if not (work_done or line.get("completed")):
+            continue
+        tid = line.get("technicianId")
+        name = (tech_for.get(tid) if tid else fallback) or ""
+        out[str(line.get("id") or f"{order_id}:{si}:{li}")] = [name, r2(float(line.get("hours") or 0))]
+    return out
 
 
 def order_techs(order: dict, tech_for: dict[str, str]) -> list[str]:
@@ -134,13 +163,26 @@ def desired_state(sm: dict, cfg: dict) -> dict:
     customers = {c["id"]: c for c in sm["customers"]}
     in_shop = set(cfg["in_shop_statuses"])
     upcoming = set(cfg["upcoming_statuses"])
+    work_done = set(cfg.get("work_done_statuses") or [])
+    done: dict[str, list] = {}  # every done labor line the snapshot holds, for the daily tally
+
+    # When each order's car was booked to arrive (latest live appointment), so the lobby
+    # board can list today's drop-offs after they turn into cars in the shop.
+    booked: dict[str, str] = {}
+    for a in sm["appointments"]:
+        oid, start = a.get("orderId"), a.get("startDate")
+        if oid and start and not a.get("cancellationNote"):
+            if oid not in booked or parse_ts(start) > parse_ts(booked[oid]):
+                booked[oid] = start
 
     out_v: dict[str, dict] = {}
     for o in sm["orders"]:
         stage = status_name.get(o.get("workflowStatusId"))
         if stage not in in_shop or o.get("archived") or o.get("deleted"):
             continue
-        lab = labor_summary(sm["services"].get(o["id"], []), tech_for, sole_tech(o, tech_for))
+        svcs, fb, wd = sm["services"].get(o["id"], []), sole_tech(o, tech_for), stage in work_done
+        lab = labor_summary(svcs, tech_for, fb, wd)
+        done.update(done_lines(o["id"], svcs, tech_for, fb, wd))
         names = order_techs(o, tech_for)
         out_v[f"sm-o-{o['id']}"] = {
             "source": SOURCE,
@@ -155,6 +197,7 @@ def desired_state(sm: dict, cfg: dict) -> dict:
             "tech": primary_tech(lab, names),
             "orderTechs": names,
             "authorized": bool(o.get("authorized")),
+            "apptStart": booked.get(o["id"]),
             **lab,
         }
 
@@ -173,6 +216,8 @@ def desired_state(sm: dict, cfg: dict) -> dict:
         if a.get("cancellationNote"):
             continue
         lab = labor_summary(sm["services"].get(a.get("orderId") or "", []), tech_for, sole_tech(o, tech_for)) if o else labor_summary([], {})
+        if o:
+            done.update(done_lines(a["orderId"], sm["services"].get(a["orderId"], []), tech_for, sole_tech(o, tech_for)))
         names = order_techs(o, tech_for) if o else []
         v = a.get("vehicle") or {}
         vf = vehicle_fields(v)
@@ -198,7 +243,7 @@ def desired_state(sm: dict, cfg: dict) -> dict:
             "unassignedAuthHours": lab["unassignedAuthHours"],
             "confirmed": a.get("confirmationStatus") == "Confirmed",
         }
-    return {"vehicles": out_v, "appointments": out_a, "matchPool": pool, "techLabels": sorted(set(tech_for.values()))}
+    return {"vehicles": out_v, "appointments": out_a, "matchPool": pool, "doneLines": done, "techLabels": sorted(set(tech_for.values()))}
 
 
 # ---------------------------------------------------------------- matching pencilled jobs
@@ -214,6 +259,35 @@ def pencil_matches(pencil: dict, appt: dict, tz: ZoneInfo) -> bool:
         return False
     p, a = _cust_key(pencil.get("customer")), _cust_key(appt.get("customer"))
     return bool(p) and bool(a) and (p == a or (len(p) >= 3 and (p in a or a in p)))
+
+
+# ---------------------------------------------------------------- hours done today
+
+def done_today(prev: dict | None, lines: dict[str, list], today: str) -> dict:
+    """The config/done document: labor hours each tech finished today.
+
+    ShopMonkey doesn't give a reliable time a labor line was completed, so the
+    sync notices it instead: a line that is done now but wasn't done (or wasn't
+    known) at the previous run counts for today. `known` holds every done line
+    from this run so the next run can tell what's new; it only lists lines still
+    on open orders, so it doesn't grow forever. The first run ever only records
+    what's already done. Counted lines are kept by key, so a line is never
+    counted twice in a day, and a car that leaves the board later in the day
+    keeps its hours in the tally.
+    """
+    if prev is None:
+        counted: dict[str, list] = {}
+    else:
+        known = set(prev.get("known") or [])
+        counted = dict(prev.get("lines") or {}) if prev.get("day") == today else {}
+        for k, v in lines.items():
+            if k not in known and k not in counted:
+                counted[k] = v
+    techs: dict[str, float] = {}
+    for name, h in counted.values():
+        techs[name] = techs.get(name, 0.0) + h
+    return {"day": today, "techs": {k: r2(v) for k, v in sorted(techs.items())},
+            "lines": dict(sorted(counted.items())), "known": sorted(lines)}
 
 
 # ---------------------------------------------------------------- plan
@@ -292,6 +366,12 @@ def plan_writes(desired: dict, board: dict, versions: dict, cfg: dict, now: date
             data.setdefault(k, v)
         put("set", "config", "shop", data)
         summary["config_updated"] = 1
+
+    if live:
+        prev = (board.get("config") or {}).get("done")
+        data = done_today(prev, desired.get("doneLines", {}), str(today))
+        if data != prev:
+            put("set", "config", "done", data)
 
     if live:
         status = {"lastRun": now.astimezone(tz).isoformat(timespec="seconds"),
