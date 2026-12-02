@@ -4,7 +4,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
 <style>
-/* Layout: shop-signage header strip, a slot-finder bar, then day columns showing booked labor hours against tech capacity */
+/* Layout: shop-signage header strip, then day columns showing booked labor hours against tech capacity */
 :root{
   --bg:#e9ebec; --panel:#f7f8f8; --card:#ffffff; --fg:#1c2226; --muted:#5d6870; --line:#cfd5d9;
   --accent:#e2a400; --accent-ink:#1c1600; --ok:#2f8a4a; --warn:#b86e00; --bad:#c23a2b;
@@ -59,17 +59,6 @@ button.urow{cursor:pointer}button.urow:hover{border-color:var(--muted)}
 .notice{padding-block:8px;background:var(--chip);color:var(--muted);font-size:.9em}
 .notice strong{color:var(--fg)}
 
-.finder{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding-block:12px;background:var(--panel);border-bottom:1px solid var(--line)}
-.finder h2{margin:0;font-family:var(--f-display);font-weight:700;font-size:1.35em;text-transform:uppercase;letter-spacing:.04em}
-.finder label{display:flex;align-items:center;gap:8px;font-weight:500}
-.finder input{width:5.5em;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);font-size:1.15em;font-variant-numeric:tabular-nums}
-.quick{display:flex;gap:4px}
-.quick button{border:1px solid var(--line);background:var(--card);border-radius:5px;padding:5px 9px;cursor:pointer;font-variant-numeric:tabular-nums}
-.fits-list{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}
-.fits-list .lbl{color:var(--muted);font-size:.9em}
-.fit{border:1px solid var(--ok);background:var(--card);border-radius:6px;padding:5px 10px;cursor:pointer;font-weight:600}
-.fit small{font-weight:400;color:var(--muted);margin-left:.4em}
-.finder .btn.primary{margin-left:auto}
 
 main{flex:1;min-height:0;overflow:auto;padding-block:14px}
 .lanes{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(calc(230px*var(--scale)),1fr);gap:12px;min-height:100%;align-items:start}
@@ -85,7 +74,6 @@ main{flex:1;min-height:0;overflow:auto;padding-block:14px}
 
 .days{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;align-items:start}
 @media (max-width:1100px){.days{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}}
-.lane.fits{box-shadow:0 0 0 3px var(--ok)}
 .open-h{font-family:var(--f-display);font-weight:700;font-size:1.35em;font-variant-numeric:tabular-nums;white-space:nowrap}
 .open-h.full{color:var(--bad)} .open-h.tight{color:var(--warn)}
 .load{display:grid;gap:4px}
@@ -186,7 +174,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .dlg-stage{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .cap-sum{font-variant-numeric:tabular-nums;color:var(--muted);font-size:.9em}
 #sdlg{width:min(640px,calc(100% - 32px))}
-@media (max-width:640px){.tally{margin-left:0}.lanes{grid-auto-columns:minmax(78vw,1fr)}.finder .btn.primary{margin-left:0}}
+@media (max-width:640px){.tally{margin-left:0}.lanes{grid-auto-columns:minmax(78vw,1fr)}}
 @media (prefers-reduced-motion:no-preference){.card,.item{transition:border-color .15s}}
 /* scheduling layout: unassigned bucket beside the day columns */
 .sched{display:grid;grid-template-columns:minmax(calc(230px*var(--scale)),280px) 1fr;gap:12px;align-items:start}
@@ -208,13 +196,19 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .mv button:hover{color:var(--fg);border-color:var(--muted)}
 .mv button:disabled{opacity:.3;cursor:default}
 body.tv .mv{display:none}
+/* TV board: schedule only, read-only. No view switch, no hours editor,
+   no side bucket; every block shows the same three lines (vehicle, customer, status). */
+body.tv .seg,body.tv #cap-btn{display:none!important}
+body.tv .sched{grid-template-columns:1fr}
+body.tv .card,body.tv .card-due,body.tv .tbtn{cursor:default}
+.seg-item.tvb{grid-template-columns:auto 1fr;padding:8px 10px}
+.seg-item.tvb .veh{font-size:1.08em;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.seg-item.tvb .meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tvs{font-size:.8em;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--stc,var(--muted));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tvs.appt{color:var(--warn)}
 .warnline{font-size:.85em;color:var(--warn);font-weight:600}
 .assign{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .assign select{padding:4px 6px;border:1px solid var(--line);border-radius:5px;background:var(--panel);font-size:.9em}
-.preview{font-weight:600;color:var(--ok);font-size:.95em}
-.preview.none{color:var(--warn)}
-.fit{display:grid;text-align:left;gap:1px}
-.fit small{margin-left:0}
 @media (max-width:760px){.sched{grid-template-columns:1fr}.bucket{position:static}}
 </style>
 
@@ -228,18 +222,11 @@ body.tv .mv{display:none}
       <button data-view="spot" aria-pressed="false">By spot</button>
     </div>
     <button class="btn" id="cap-btn" type="button">Shop &amp; tech hours</button>
-    <button class="btn" id="tv-btn" aria-pressed="false">TV mode</button>
+    <button class="btn" id="tv-btn" aria-pressed="false">TV board</button>
   </div>
   <div class="tally" id="tally"></div>
 </header>
 <div class="notice gut" id="notice" hidden><strong>Sample data.</strong> Live ShopMonkey work orders and appointments replace these once the sync is connected.</div>
-<section class="finder gut" id="finder" hidden>
-  <h2>Find a slot</h2>
-  <label for="f-hours">Job needs <input id="f-hours" type="number" min="0.5" step="0.5" value="2"> labor hours</label>
-  <div class="quick" id="quick"><button type="button" data-h="1">1</button><button type="button" data-h="2">2</button><button type="button" data-h="4">4</button><button type="button" data-h="8">8</button><button type="button" data-h="12">12</button></div>
-  <div class="fits-list" id="fits"></div>
-  <button class="btn primary" id="pencil-btn" type="button">Pencil in a job</button>
-</section>
 <main id="main" class="gut"><div class="state"><h2>Loading the schedule</h2>Days and bookings appear here as soon as the board connects.</div></main>
 
 <dialog id="dlg">
@@ -254,28 +241,6 @@ body.tv .mv{display:none}
       <div class="err" id="d-err" hidden></div>
     </div>
     <div class="dlg-f"><button class="btn" type="button" id="d-cancel">Cancel</button><button class="btn primary" id="d-save" type="button">Save</button></div>
-  </form>
-</dialog>
-
-<dialog id="pdlg">
-  <form method="dialog">
-    <div class="dlg-h"><h2>Pencil in a job</h2><div class="meta">Holds the time on this board until it's booked in ShopMonkey.</div></div>
-    <div class="dlg-b">
-      <div class="two">
-        <label for="p-date">Drop-off day<select id="p-date"></select></label>
-        <label for="p-time">Drop-off time<input id="p-time" type="time" value="08:00"></label>
-      </div>
-      <div class="two">
-        <label for="p-tech">Tech<select id="p-tech"></select></label>
-        <label for="p-hours">Labor hours<input id="p-hours" type="number" min="0.5" step="0.5"></label>
-      </div>
-      <div class="preview" id="p-prev"></div>
-      <label for="p-cust">Customer<input id="p-cust" maxlength="60" placeholder="Last name"></label>
-      <label for="p-veh">Vehicle<input id="p-veh" maxlength="60" placeholder="e.g. 2019 Ford F-150"></label>
-      <label for="p-svc">Work<input id="p-svc" maxlength="60" placeholder="e.g. Front brakes"></label>
-      <div class="err" id="p-err" hidden></div>
-    </div>
-    <div class="dlg-f"><button class="btn" type="button" id="p-cancel">Cancel</button><button class="btn primary" id="p-save" type="button">Pencil in</button></div>
   </form>
 </dialog>
 
@@ -361,8 +326,6 @@ function fmtPromise(iso){if(!iso)return"";const d=new Date(iso),now=new Date(),d
   if(days===0)return "Due "+fmtTime(iso);
   if(days>0&&days<7)return "Due "+wd(d)+" "+fmtTime(iso);
   return (d<now?"Was due ":"Due ")+d.toLocaleDateString([], {month:"short",day:"numeric"})}
-function ymd(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
-function fromYmd(s){const [y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d)}
 const byTime=k=>(a,b)=>Date.parse(a[k])-Date.parse(b[k]);
 function stCls(s){const i=STAGES.indexOf(s);return i<0?"st0":"st"+i}
 function stagePill(s){return `<span class="stage ${stCls(s)}">${esc(s||"No stage")}</span>`}
@@ -435,10 +398,6 @@ function buildSchedule(){
       j.unfinished=rem>EPS;j.finish=j.parts.length?j.parts[j.parts.length-1].i:null})});
   unassigned.sort((a,b)=>a.def-b.def);
   return {days,techs,queues,unassigned,hold,key}}
-/* where would a new job land for one tech, after everything already queued */
-function project(S,techName,release,hours){const T=S.techs.find(t=>t.name===techName);if(!T||hours<=0)return null;
-  let rem=hours,start=null,end=null;for(let i=release;i<S.days.length&&rem>EPS;i++){const free=T.cap[i]-T.used[i];if(free<=EPS)continue;if(start==null)start=i;rem-=Math.min(free,rem);end=i}
-  return rem>EPS?{start,end:null}:{start,end}}
 
 /* ---------- items ---------- */
 function card(v,showStage){
@@ -464,7 +423,19 @@ function dueItem(v,showDay){const lv=v.stage===READY?"ok":level(v);
   <div class="meta">RO ${esc(v.ro)} · ${esc(v.customer)}</div>${stagePill(v.stage)}</div></button>`}
 function lane(title,sub,items,cls=""){return `<section class="lane ${cls}"><div class="lane-h"><h2>${title}</h2><span class="sub">${sub}</span></div>
   <div class="stack">${items||`<div class="empty">None</div>`}</div></section>`}
-function segItem(S,j,p,q,qi){const n=j.parts.length,k=j.parts.indexOf(p)+1;
+const isTV=()=>document.body.classList.contains("tv");
+/* One TV block: hours, vehicle, customer, and one status line. The same fields in the same order
+   for every job, whether it's a car already in the shop or a booked drop-off. */
+function tvItem(S,j,p){const n=j.parts.length,k=j.parts.indexOf(p)+1,a=j.src;
+  const cust=String(a.customer||"").trim();
+  let st,cls="";
+  if(j.kind==="veh"){st=a.stage||"In shop";cls=stCls(a.stage)}
+  else{st=j.tentative?"Pencilled":k===1&&a.start?"Drop-off "+fmtTime(a.start):"Booked";cls="appt"}
+  if(n>1)st+=` · day ${k} of ${n}`;else if(j.unfinished)st+=" · runs past schedule";
+  return `<div class="seg-item tvb ${j.kind}${j.tentative?" tent":""}"><span class="h">${fmtH(p.h)} h</span><div class="body">
+    <div class="veh">${esc(j.label||"Job")}</div>${cust?`<div class="meta">${esc(cust)}</div>`:""}
+    <div class="tvs ${cls==="appt"?"appt":cls}">${esc(st)}</div></div></div>`}
+function segItem(S,j,p,q,qi){if(isTV())return tvItem(S,j,p);const n=j.parts.length,k=j.parts.indexOf(p)+1;
   const partTxt=n>1?`Day ${k} of ${n} · done ${wd(S.days[j.finish])}`:j.unfinished?"Runs past the schedule":"";
   return `<div class="seg-item ${j.kind}${j.tentative?" tent":""}"><span class="h">${fmtH(p.h)} h</span><div class="body">
     <div class="veh">${esc(j.label||"Job")}</div><div class="meta">${esc(j.sub)}${j.kind==="veh"?" · in shop":""}${j.tentative?" · pencilled":""}</div>
@@ -484,14 +455,8 @@ function bucketItem(j){const drop=j.kind==="veh"?"In shop now":"Drops off "+fmtD
       :`<span class="meta">${j.offTech?`Turn ${esc(j.offTech)} on in Shop &amp; tech hours to schedule it, or reassign in ShopMonkey`:j.src.source==="shopmonkey"&&j.hours>0?"No tech on these labor lines. Assign one in ShopMonkey":"Assign the tech in ShopMonkey"}</span>`}</div><span></span></div>`}
 
 /* ---------- views ---------- */
-function needHours(){return Math.max(0,num($("f-hours").value))}
 function renderSchedule(main,S){
-  if(!S.techs.length){main.innerHTML=`<div class="state"><h2>${techList().length?"All techs are off":"Add your techs"}</h2>The schedule needs each tech's daily labor limit to plan the days.<button class="btn primary" type="button" data-cap="1">Set shop &amp; tech hours</button></div>`;$("fits").innerHTML="";return}
-  const need=needHours();
-  if(need>0){const opts=S.techs.map(t=>({t:t.name,p:project(S,t.name,0,need)})).filter(o=>o.p&&o.p.end!=null).sort((a,b)=>a.p.end-b.p.end||a.p.start-b.p.start);
-    $("fits").innerHTML=opts.length?`<span class="lbl">Soonest:</span>${opts.slice(0,3).map(o=>`<button type="button" class="fit" data-date="${ymd(S.days[o.p.start])}" data-tech="${esc(o.t)}">${esc(o.t)}
-      <small>Starts ${esc(fmtDay(S.days[o.p.start]))} · done ${esc(o.p.end===o.p.start?"same day":wd(S.days[o.p.end]))}</small></button>`).join("")}`
-      :`<span class="lbl">No tech can finish a ${fmtH(need)} h job in the next ${HORIZON} workdays.</span>`}else $("fits").innerHTML="";
+  if(!S.techs.length){main.innerHTML=`<div class="state"><h2>${techList().length?"All techs are off":"Add your techs"}</h2>The schedule needs each tech's daily labor limit to plan the days.${isTV()?"":`<button class="btn primary" type="button" data-cap="1">Set shop &amp; tech hours</button>`}</div>`;return}
   const shown=S.days.slice(0,DAYS_SHOWN),t0=dayStart(new Date()).getTime();
   const dayCols=shown.map((d,i)=>{
     const cap=S.techs.reduce((s,t)=>s+t.cap[i],0),used=S.techs.reduce((s,t)=>s+t.used[i],0),open=cap-used;
@@ -507,7 +472,7 @@ function renderSchedule(main,S){
     return `<section class="lane ${isToday?"today":""}"><div class="lane-h"><h2>${wd(d)} ${d.getDate()}${isToday?" · Today":""}</h2><span class="open-h ${t==="ok"?"":t}">${fmtH(Math.max(0,open))} h open</span></div>
       <div class="stack"><div class="load"><div class="bar ${t}"><i style="width:${cap?Math.min(100,used/cap*100):100}%"></i></div>
         <div class="meta"><span>${fmtH(used)} of ${fmtH(cap)} h booked${isToday?" (rest of today)":""}</span><span>${drops} in · ${outs} out</span></div></div>
-      ${unas.length?`<div class="warnline">${unas.length} job${unas.length>1?"s":""} · ${fmtH(unas.reduce((s,j)=>s+j.hours,0))} h unassigned</div>`:""}
+      ${unas.length&&!isTV()?`<div class="warnline">${unas.length} job${unas.length>1?"s":""} · ${fmtH(unas.reduce((s,j)=>s+j.hours,0))} h unassigned</div>`:""}
       ${blocks}</div></section>`}).join("");
   const held={};S.hold.forEach(j=>shares(j.src,"veh").parts.forEach(p=>{if(p.tech){held[p.tech]=held[p.tech]||[0,0];held[p.tech][0]+=p.h;held[p.tech][1]+=p.a}}));
   const load=S.techs.map(T=>{let h=0,a=0;S.queues[T.name].forEach(j=>{h+=j.hours;a+=j.auth||0});const o=held[T.name]||[0,0];return [T.name,h,a,o[0],o[1]]});
@@ -518,7 +483,7 @@ function renderSchedule(main,S){
     ${lane("Unassigned",`${S.unassigned.length} · ${fmtH(S.unassigned.reduce((s,j)=>s+j.hours,0))} h`,S.unassigned.map(bucketItem).join(""),"unas")}
     ${lane("On hold",`${S.hold.length} · ${fmtH(S.hold.reduce((s,j)=>s+j.hours,0))} h`,S.hold.map(j=>`<button type="button" class="seg-item veh card-due" data-id="${esc(j.src.id)}" style="text-align:left;cursor:pointer"><span class="h">${fmtH(j.hours)} h</span><div class="body"><div class="veh">${esc(j.label)}</div><div class="meta">${esc(j.sub)}${j.tech?" · "+esc(j.tech):""}</div>${stagePill(j.src.stage)}</div><span></span></button>`).join(""),"hold")}
   </aside>`;
-  main.innerHTML=`<div class="sched">${bucket}<div class="days">${dayCols}</div></div>`}
+  main.innerHTML=`<div class="sched">${isTV()?"":bucket}<div class="days">${dayCols}</div></div>`}
 function renderToday(main){
   const now=new Date(),t0=dayStart(now);
   const arriving=appts.filter(a=>sameDay(a.start,now)).sort(byTime("start"));
@@ -559,7 +524,7 @@ function renderFloor(main){
 function render(){
   const main=$("main");
   $("notice").hidden=!(vehicles.some(v=>v.sample)||appts.some(a=>a.sample));
-  $("finder").hidden=view!=="schedule";
+  const shown=isTV()?"schedule":view;
   if(cfg===null)return;
   const S=buildSchedule(),t0=dayStart(new Date()).getTime();
   const openOn=i=>S.techs.reduce((s,t)=>s+Math.max(0,t.cap[i]-t.used[i]),0);
@@ -568,11 +533,11 @@ function render(){
   const late=vehicles.filter(v=>v.promised&&Date.parse(v.promised)<Date.now()&&v.stage!==READY).length;
   $("tally").innerHTML=`<div><b>${todayOpen==null?"Closed":fmtH(todayOpen)}</b><span>Open h today</span></div>
     <div><b>${fmtH(week)}</b><span>Open h next 5 days</span></div>
-    <button type="button" class="tbtn ${S.unassigned.length?"alert":""}" data-unas="1" title="Show the unassigned jobs" aria-haspopup="dialog"><b>${S.unassigned.length}</b><span>Unassigned</span></button>
+    ${isTV()?`<div class="${S.unassigned.length?"alert":""}"><b>${S.unassigned.length}</b><span>Unassigned</span></div>`:`<button type="button" class="tbtn ${S.unassigned.length?"alert":""}" data-unas="1" title="Show the unassigned jobs" aria-haspopup="dialog"><b>${S.unassigned.length}</b><span>Unassigned</span></button>`}
     <div><b>${vehicles.length}</b><span>Cars on site</span></div>
-    <button type="button" class="tbtn ${late?"alert":""}" data-late="1" title="Show the cars past their due date" aria-haspopup="dialog"><b>${late}</b><span>Past due</span></button>
+    ${isTV()?`<div class="${late?"alert":""}"><b>${late}</b><span>Past due</span></div>`:`<button type="button" class="tbtn ${late?"alert":""}" data-late="1" title="Show the cars past their due date" aria-haspopup="dialog"><b>${late}</b><span>Past due</span></button>`}
     ${syncInfo&&syncInfo.lastRun?`<div class="${hoursSince(syncInfo.lastRun)>3?"alert":""}"><b>${esc(fmtTime(syncInfo.lastRun))}</b><span>ShopMonkey sync${sameDay(syncInfo.lastRun,new Date())?"":" "+esc(wd(syncInfo.lastRun))}</span></div>`:""}`;
-  if(view==="schedule")return renderSchedule(main,S);
+  if(shown==="schedule")return renderSchedule(main,S);
   if(view==="today")return renderToday(main);
   renderFloor(main)}
 
@@ -583,7 +548,7 @@ function spotPicks(){const el=$("d-spot"),def=defaultSpot();
   el.innerHTML=SPOTS.map(o=>{const on=draft.spot===o||(!draft.spot&&o===def);
     return `<button type="button" aria-pressed="${on}" data-v="${esc(o)}">${esc(o)}${!draft.spot&&o===def?" (default)":""}</button>`}).join("");
   el.onclick=e=>{const b=e.target.closest("button");if(!b)return;draft.spot=b.dataset.v;spotPicks()}}
-function openEdit(id){
+function openEdit(id){if(isTV())return;
   const v=vehicles.find(x=>x.id===id);if(!v)return;editing=v;draft={spot:placed(v)?v.spot:""};
   $("d-ro").textContent="RO "+v.ro;$("d-veh").textContent=`${v.year} ${v.make} ${v.model}`;
   $("d-meta").textContent=[v.color,v.customer,techLine(v)||"No tech in ShopMonkey"].filter(Boolean).join(" · ");
@@ -615,34 +580,6 @@ async function moveJob(key,dir){const S=buildSchedule();let q=null,i=-1;
 async function assignAppt(id,tech){if(!tech)return;try{await db.doc("appointments/"+id).update({tech})}catch(e){}}
 async function removeAppt(id){if(rmArmed!==id){rmArmed=id;render();setTimeout(()=>{if(rmArmed===id){rmArmed=null;render()}},4000);return}
   rmArmed=null;try{await db.doc("appointments/"+id).delete()}catch(e){}}
-
-/* ---------- pencil in ---------- */
-function fillTechs(pick){const prev=pick!==undefined?pick:$("p-tech").value;
-  $("p-tech").innerHTML=`<option value="">Unassigned</option>`+activeTechs().map(t=>`<option value="${esc(t.name)}">${esc(t.name)}</option>`).join("");
-  if([...$("p-tech").options].some(o=>o.value===prev))$("p-tech").value=prev}
-function preview(){const S=buildSchedule(),tech=$("p-tech").value,h=num($("p-hours").value),v=$("p-date").value,el=$("p-prev");
-  if(!v||h<=0){el.textContent="";return}
-  if(!tech){el.className="preview none";el.textContent="Goes in the Unassigned bucket until a tech is picked.";return}
-  const d=fromYmd(v),rel=Math.max(0,S.days.findIndex(x=>x.getTime()>=d.getTime())),p=project(S,tech,rel,h);
-  if(!p||p.end==null){el.className="preview none";el.textContent=`${tech} can't finish this in the next ${HORIZON} workdays.`;return}
-  el.className="preview";el.textContent=`${tech} starts ${fmtDay(S.days[p.start])} and finishes ${p.end===p.start?"the same day":fmtDay(S.days[p.end])}.`}
-function openPencil(date,tech){
-  const days=workDays(30);
-  $("p-date").innerHTML=days.map(d=>`<option value="${ymd(d)}">${esc(fmtDay(d))}</option>`).join("");
-  if(date)$("p-date").value=date;
-  fillTechs(tech||"");
-  $("p-hours").value=needHours()||"";$("p-err").hidden=true;$("p-save").disabled=!canWrite;
-  if(!canWrite){$("p-err").textContent="You can view this board but not change it. Ask the owner for edit access.";$("p-err").hidden=false}
-  preview();$("pdlg").showModal();$("p-cust").focus()}
-async function savePencil(){
-  const date=$("p-date").value,time=$("p-time").value||"08:00",h=num($("p-hours").value);
-  const cust=$("p-cust").value.trim(),veh=$("p-veh").value.trim();
-  if(!date||!h||(!cust&&!veh)){$("p-err").textContent="Add a customer or vehicle, a drop-off day, and the labor hours.";$("p-err").hidden=false;return}
-  const start=new Date(`${date}T${time}`);
-  $("p-save").disabled=true;
-  try{await db.collection("appointments").add({tentative:true,start:start.toISOString(),tech:$("p-tech").value,customer:cust,vehicle:veh,service:$("p-svc").value.trim(),hours:h,createdAt:new Date().toISOString()});
-    ["p-cust","p-veh","p-svc"].forEach(i=>$(i).value="");$("pdlg").close()}
-  catch(e){showErr("p-err",e)}finally{$("p-save").disabled=!canWrite}}
 
 /* ---------- shop & tech hours ---------- */
 function draftShop(){return {open:$("s-open").value||"08:00",close:$("s-close").value||"17:00",lunchStart:$("s-lunch").value||"12:00",lunchHours:Math.max(0,num($("s-lunchh").value))}}
@@ -736,7 +673,7 @@ function renderUnas(){const S=buildSchedule(),list=S.unassigned.slice(),tot=list
   const g=new Map();list.sort(bySoon).forEach(j=>{const r=unasReason(j),k=r.startsWith("Assigned to")?r:r.startsWith("Tech \"")?"Tech not on the hours list":r;if(!g.has(k))g.set(k,[]);g.get(k).push(j)});
   $("u-list").innerHTML=[...g.keys()].sort((a,b)=>REASON_ORDER(a)-REASON_ORDER(b)||a.localeCompare(b)).map(k=>{const js=g.get(k);
     return `<div class="grp">${esc(k)} · ${js.length} · ${fmtH(js.reduce((a,j)=>a+j.hours,0))} h</div>${js.map(unasRow).join("")}`}).join("")}
-function openUnas(){if(cfg===null)return;renderUnas();$("udlg").showModal()}
+function openUnas(){if(cfg===null||isTV())return;renderUnas();$("udlg").showModal()}
 $("tally").addEventListener("click",e=>{if(e.target.closest("[data-unas]"))openUnas()});
 $("u-sort").onclick=e=>{const b=e.target.closest("[data-us]");if(!b)return;unasSort=b.dataset.us;store.set("pb-unas-sort",unasSort);renderUnas()};
 $("u-close").onclick=()=>$("udlg").close();
@@ -759,7 +696,7 @@ function renderLate(){const list=lateCars(),byLate=(a,b)=>Date.parse(a.promised)
     return [...g.keys()].sort((a,b)=>rank(a)-rank(b)||String(a).localeCompare(String(b))).map(k=>`<div class="grp">${esc(k||"No tech")} · ${g.get(k).length}</div>${g.get(k).map(lateRow).join("")}`).join("")};
   $("l-list").innerHTML=lateSort==="stage"?group(v=>v.stage,k=>{const i=STAGES.indexOf(k);return i<0?99:i})
     :lateSort==="tech"?group(carTech,techRank):list.sort(byLate).map(lateRow).join("")}
-function openLate(){if(cfg===null)return;renderLate();$("ldlg").showModal()}
+function openLate(){if(cfg===null||isTV())return;renderLate();$("ldlg").showModal()}
 $("tally").addEventListener("click",e=>{if(e.target.closest("[data-late]"))openLate()});
 $("l-sort").onclick=e=>{const b=e.target.closest("[data-ls]");if(!b)return;lateSort=b.dataset.ls;store.set("pb-late-sort",lateSort);renderLate()};
 $("l-close").onclick=()=>$("ldlg").close();
@@ -769,30 +706,27 @@ $("ldlg").addEventListener("click",e=>{if(e.target===$("ldlg"))$("ldlg").close()
 /* ---------- wiring ---------- */
 function markView(){document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.view===view))}
 function setView(v){view=v;markView();store.set("pb-view",v);render()}
-function setTV(on){document.body.classList.toggle("tv",on);$("tv-btn").setAttribute("aria-pressed",on);store.set("pb-tv",on?"1":"");
+function markTV(on){document.body.classList.toggle("tv",on);$("tv-btn").setAttribute("aria-pressed",on);$("tv-btn").textContent=on?"Exit TV":"TV board"}
+function setTV(on){markTV(on);store.set("pb-tv",on?"1":"");
+  if(on)["dlg","sdlg","udlg","ldlg"].forEach(i=>$(i).open&&$(i).close());
+  render();
   if(on&&navigator.wakeLock)navigator.wakeLock.request("screen").catch(()=>{});
   if(on&&document.documentElement.requestFullscreen&&!document.fullscreenElement)document.documentElement.requestFullscreen().catch(()=>{})}
 document.querySelectorAll("[data-view]").forEach(b=>b.onclick=()=>setView(b.dataset.view));
 $("tv-btn").onclick=()=>setTV(!document.body.classList.contains("tv"));
-$("cap-btn").onclick=openCap;
-$("pencil-btn").onclick=()=>openPencil();
-$("f-hours").addEventListener("input",render);
-$("quick").onclick=e=>{const b=e.target.closest("[data-h]");if(b){$("f-hours").value=b.dataset.h;render()}};
-$("fits").onclick=e=>{const b=e.target.closest("[data-date]");if(b)openPencil(b.dataset.date,b.dataset.tech)};
-["p-date","p-tech","p-hours"].forEach(i=>$(i).addEventListener("input",preview));
-$("main").addEventListener("click",e=>{if(e.target.closest("[data-cap]")){openCap();return}
+$("cap-btn").onclick=()=>{if(!isTV())openCap()};
+$("main").addEventListener("click",e=>{if(isTV())return;if(e.target.closest("[data-cap]")){openCap();return}
   const so=e.target.closest("[data-sort]");if(so){stageSort=so.dataset.sort;store.set("pb-stage-sort",stageSort);render();return}
   const m=e.target.closest("[data-mv]");if(m){if(!m.disabled)moveJob(m.dataset.key,m.dataset.mv);return}
   const r=e.target.closest("[data-rm]");if(r){removeAppt(r.dataset.rm);return}
   if(e.target.closest("select"))return;
   if(Date.now()<noClickUntil)return;
   const c=e.target.closest(".card,.card-due");if(c)openEdit(c.dataset.id)});
-$("main").addEventListener("change",e=>{const s=e.target.closest("[data-assign]");if(s)assignAppt(s.dataset.assign,s.value)});
+$("main").addEventListener("change",e=>{if(isTV())return;const s=e.target.closest("[data-assign]");if(s)assignAppt(s.dataset.assign,s.value)});
 $("d-cancel").onclick=()=>$("dlg").close();$("d-save").onclick=saveEdit;
-$("p-cancel").onclick=()=>$("pdlg").close();$("p-save").onclick=savePencil;
-const anyOpen=()=>["dlg","pdlg","sdlg","udlg","ldlg"].some(i=>$(i).open)||!!(drag&&drag.on);
+const anyOpen=()=>["dlg","sdlg","udlg","ldlg"].some(i=>$(i).open)||!!(drag&&drag.on);
 /* Updates that arrive while a dialog is open are held back; draw them as soon as it closes. */
-["dlg","pdlg","sdlg","udlg","ldlg"].forEach(i=>$(i).addEventListener("close",()=>render()));
+["dlg","sdlg","udlg","ldlg"].forEach(i=>$(i).addEventListener("close",()=>render()));
 function tick(){const n=new Date();$("clock").innerHTML=`<span class="d">${esc(n.toLocaleDateString([], {weekday:"short",month:"short",day:"numeric"}))}</span>${esc(n.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"}))}`}
 tick();setInterval(()=>{tick();if(!anyOpen()&&!(document.activeElement&&document.activeElement.matches("main select")))render()},60000);
 
@@ -800,7 +734,7 @@ stageSort=store.get("pb-stage-sort")==="tech"?"tech":"age";
 {const u=store.get("pb-unas-sort");if(["reason","hours","soon"].includes(u))unasSort=u}
 {const l=store.get("pb-late-sort");if(["late","stage","tech"].includes(l))lateSort=l}
 {const h=location.hash.slice(1),s=store.get("pb-view");view=VIEWS.includes(h)?h:VIEWS.includes(s)?s:"schedule";markView()}
-if(location.hash==="#tv"||store.get("pb-tv"))document.body.classList.add("tv"),$("tv-btn").setAttribute("aria-pressed","true");
+markTV(location.hash==="#tv"||!!store.get("pb-tv"));
 render();
 
 (async()=>{

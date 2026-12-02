@@ -12,7 +12,7 @@ works out which board documents to add, update or remove.
 | `shop_sync/fetch.py` | Pulls statuses, users, open orders, appointments, labor lines, vehicles and customers into one snapshot |
 | `shop_sync/sync.py` | Maps the snapshot onto board documents and plans the writes (pure functions, fully tested) |
 | `shop_sync/config.json` | Time zone, which ShopMonkey statuses count as in the shop or upcoming, tech names, limits |
-| `board/index.html` | Source of the board page (published to the artifact; keep the two in step) |
+| `board/index.html` | Source of the board page (published to the artifact; keep the two in step). **TV board** (button, or open the page with `#tv`): schedule only, read-only, every block shows vehicle, customer and one status line |
 | `tests/` | Unit tests on made-up data: `python3 -m unittest discover -s tests -t .` |
 
 ## Where the key comes from
