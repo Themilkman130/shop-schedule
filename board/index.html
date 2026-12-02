@@ -209,6 +209,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .mv button:disabled{opacity:.3;cursor:default}
 body.tv .mv{display:none}
 .warnline{font-size:.85em;color:var(--warn);font-weight:600}
+.doneline{font-size:.85em;color:var(--ok);font-weight:600}
+.doneline .over{color:var(--accent-ink);background:var(--accent);border-radius:4px;padding:0 6px;margin-left:4px;white-space:nowrap}
 .assign{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .assign select{padding:4px 6px;border:1px solid var(--line);border-radius:5px;background:var(--panel);font-size:.9em}
 .preview{font-weight:600;color:var(--ok);font-size:.95em}
@@ -340,7 +342,7 @@ const WORK=[1,2,3,4,5],DOW_NAMES={1:"Mon",2:"Tue",3:"Wed",4:"Thu",5:"Fri"};
    still looks HORIZON workdays ahead so long jobs and far-out slots are worked out correctly. */
 const DAYS_SHOWN=5,HORIZON=60,EPS=1e-6;
 
-let vehicles=[], appts=[], cfg=null, syncInfo=null, view="schedule", stageSort="age", db=null, canWrite=true, editing=null, draft={}, techDraft=[], rmArmed=null;
+let vehicles=[], appts=[], cfg=null, syncInfo=null, doneInfo=null, view="schedule", stageSort="age", db=null, canWrite=true, editing=null, draft={}, techDraft=[], rmArmed=null;
 const $=id=>document.getElementById(id);
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 
@@ -386,6 +388,13 @@ function techLine(x){if(x.source!=="shopmonkey")return x.tech||"";
   const t=shares(x,x.start?"appt":"veh").parts.map(p=>{const m=p.tech?matchTech(p.tech):null;
     return `${p.tech||"Unassigned"} ${fmtH(p.h)} h${m&&!isOn(m)?" (off)":""}`});
   return t.length?t.join(" · "):(x.tech||(x.orderTechs||[])[0]||"")}
+/* Labor hours each tech finished today, from config/done (the sync notices lines as they're
+   completed, so this trails ShopMonkey by up to one sync). It isn't capped at the tech's limit:
+   beating book time is shown as hours over the limit. */
+function doneToday(name){return doneInfo&&doneInfo.day===ymd(new Date())?num((doneInfo.techs||{})[name]):0}
+function doneLine(name,limit){const h=doneToday(name);if(h<=EPS)return "";const over=limit>0?h-limit:0;
+  return `<div class="doneline">${fmtH(h)} h done today${over>EPS?`<span class="over">${fmtH(over)} h over ${fmtH(limit)} h</span>`:""}</div>`}
+function doneNote(v){return v.source==="shopmonkey"&&num(v.smHoursDone)>EPS?`${fmtH(num(v.smHoursDone))} h of labor done`:""}
 function orderFor(src,tech){const o=src.schedOrder;return o&&typeof o==="object"?o[tech||"_"]:o}
 
 /* ---------- shop hours ---------- */
@@ -450,6 +459,7 @@ function card(v,showStage){
     <div class="meta">${esc(v.customer)}</div>
     ${showStage?stagePill(v.stage):""}
     <div class="row"><span class="hrs">${esc(hoursLine(shares(v,"veh")))}</span></div>
+    ${doneNote(v)?`<div class="meta">${esc(doneNote(v))}</div>`:""}
     ${techLine(v)?`<div class="meta">${esc(techLine(v))}</div>`:""}
     <div class="row"><span class="age ${lv==="ok"?"":lv}">${fmtAge(h)} in stage</span><span class="meta">${esc(fmtPromise(v.promised))}</span></div>
     ${v.note?`<div class="note">${esc(v.note)}</div>`:""}
@@ -498,21 +508,23 @@ function renderSchedule(main,S){
     const t=cap<=0?"full":used/cap>=1-EPS?"full":used/cap>=.8?"tight":"ok";
     const drops=appts.filter(a=>sameDay(a.start,d)).length,outs=vehicles.filter(v=>v.promised&&sameDay(v.promised,d)).length;
     const unas=S.unassigned.filter(j=>j.kind==="appt"&&j.release===i);
-    const isToday=d.getTime()===t0;
+    const isToday=d.getTime()===t0,dayDone=isToday?S.techs.reduce((s,T)=>s+doneToday(T.name),0):0;
     const blocks=S.techs.map(T=>{const q=S.queues[T.name],c=T.cap[i],u=T.used[i],pct=c?Math.min(100,u/c*100):0,cl=c&&u/c>=1-EPS?"full":c&&u/c>=.8?"tight":"";
+      const done=isToday?doneLine(T.name,techLimit(matchTech(T.name),d.getDay())):"";
       const segs=[];q.forEach((j,qi)=>j.parts.forEach(p=>{if(p.i===i)segs.push(segItem(S,j,p,q,qi))}));
       return `<div class="tblock"><div class="tech${c<=0?" off":""}"><span class="tn">${esc(T.name)}</span>
         ${c<=0?`<span class="meta">${isToday&&techLimit(techList().find(x=>x.name===T.name),d.getDay())>0?"Day's over":"Off"}</span><span></span>`:`<div class="bar mini ${cl}"><i style="width:${pct}%"></i></div><span class="th ${cl}">${fmtH(Math.max(0,c-u))} h</span>`}</div>
-        ${segs.join("")}</div>`}).join("");
+        ${done}${segs.join("")}</div>`}).join("");
     return `<section class="lane ${isToday?"today":""}"><div class="lane-h"><h2>${wd(d)} ${d.getDate()}${isToday?" · Today":""}</h2><span class="open-h ${t==="ok"?"":t}">${fmtH(Math.max(0,open))} h open</span></div>
       <div class="stack"><div class="load"><div class="bar ${t}"><i style="width:${cap?Math.min(100,used/cap*100):100}%"></i></div>
         <div class="meta"><span>${fmtH(used)} of ${fmtH(cap)} h booked${isToday?" (rest of today)":""}</span><span>${drops} in · ${outs} out</span></div></div>
+      ${isToday&&dayDone>EPS?`<div class="doneline">${fmtH(dayDone)} h done today</div>`:""}
       ${unas.length?`<div class="warnline">${unas.length} job${unas.length>1?"s":""} · ${fmtH(unas.reduce((s,j)=>s+j.hours,0))} h unassigned</div>`:""}
       ${blocks}</div></section>`}).join("");
   const held={};S.hold.forEach(j=>shares(j.src,"veh").parts.forEach(p=>{if(p.tech){held[p.tech]=held[p.tech]||[0,0];held[p.tech][0]+=p.h;held[p.tech][1]+=p.a}}));
   const load=S.techs.map(T=>{let h=0,a=0;S.queues[T.name].forEach(j=>{h+=j.hours;a+=j.auth||0});const o=held[T.name]||[0,0];return [T.name,h,a,o[0],o[1]]});
   const loadLane=lane("Tech totals","hours left",load.map(([n,h,a,oh,oa])=>`<div class="tload"><div class="tech"><span class="tn">${esc(n)}</span><span></span><span class="th">${fmtH(h+oh)} h</span></div>
-    <div class="meta">${fmtH(h)} scheduled · ${fmtH(oh)} on hold · ${fmtH(a+oa)} authorized</div></div>`).join(""),"");
+    <div class="meta">${fmtH(h)} scheduled · ${fmtH(oh)} on hold · ${fmtH(a+oa)} authorized${doneToday(n)>EPS?` · ${fmtH(doneToday(n))} done today`:""}</div></div>`).join(""),"");
   const bucket=`<aside class="bucket">
     ${loadLane}
     ${lane("Unassigned",`${S.unassigned.length} · ${fmtH(S.unassigned.reduce((s,j)=>s+j.hours,0))} h`,S.unassigned.map(bucketItem).join(""),"unas")}
@@ -588,7 +600,7 @@ function openEdit(id){
   $("d-ro").textContent="RO "+v.ro;$("d-veh").textContent=`${v.year} ${v.make} ${v.model}`;
   $("d-meta").textContent=[v.color,v.customer,techLine(v)||"No tech in ShopMonkey"].filter(Boolean).join(" · ");
   $("d-stage").innerHTML=stagePill(v.stage);spotPicks();
-  $("d-hours").textContent=v.source==="shopmonkey"?`ShopMonkey: ${fmtH(num(v.smHoursLeft))} h left, ${fmtH(num(v.smAuthHoursLeft))} h authorized`:"";
+  $("d-hours").textContent=v.source==="shopmonkey"?`ShopMonkey: ${fmtH(num(v.smHoursLeft))} h left, ${fmtH(num(v.smAuthHoursLeft))} h authorized${num(v.smHoursDone)>EPS?`, ${fmtH(num(v.smHoursDone))} h done`:""}`:"";
   $("d-left").value=hasNum(v.hoursLeft)?v.hoursLeft:"";$("d-note").value=v.note||"";$("d-err").hidden=true;
   $("d-save").disabled=!canWrite;
   if(!canWrite){$("d-err").textContent="You can view this board but not change it. Ask the owner for edit access.";$("d-err").hidden=false}
@@ -811,6 +823,7 @@ render();
   const redraw=()=>{if(!anyOpen())render();else if($("udlg").open)renderUnas();else if($("ldlg").open)renderLate()};
   db.doc("config/shop").onSnapshot(s=>{cfg=s.exists?s.data():{techs:[]};redraw()},lost);
   db.doc("config/sync").onSnapshot(s=>{syncInfo=s.exists?s.data():null;redraw()},()=>{});
+  db.doc("config/done").onSnapshot(s=>{doneInfo=s.exists?s.data():null;redraw()},()=>{});
   db.collection("vehicles").onSnapshot(snap=>{vehicles=snap.docs.map(d=>({id:d.id,...d.data()}));redraw()},lost);
   db.collection("appointments").onSnapshot(snap=>{appts=snap.docs.map(d=>({id:d.id,...d.data()}));redraw()},lost);
 })();
