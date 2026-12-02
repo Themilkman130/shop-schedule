@@ -15,6 +15,18 @@ works out which board documents to add, update or remove.
 | `board/index.html` | Source of the board page (published to the artifact; keep the two in step) |
 | `tests/` | Unit tests on made-up data: `python3 -m unittest discover -s tests -t .` |
 
+## Board modes
+
+- **Lobby board** (header button, or open the board with `#lobby`): a read-only,
+  customer-facing screen for the lobby projector. It shows each car's vehicle,
+  color, a masked name (setting in *Shop & tech hours*: last initial, last name,
+  or none), a plain-language status and a future estimated-ready time. Notes,
+  hours, techs, RO numbers, spots, prices and internal stage names never appear.
+  When the cars don't fit on one screen it rotates pages every 12 seconds.
+- **Diagnosis minimum** (*Shop & tech hours*, default 2 h): cars in Diagnosis
+  and bookings whose work mentions "diag" hold at least this many hours on the
+  schedule. Typing *Hours left* on a car overrides it; 0 turns it off.
+
 ## Where the key comes from
 
 The ShopMonkey API key is a network secret on the **ShopMonkey** cloud

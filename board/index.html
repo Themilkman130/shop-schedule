@@ -216,10 +216,37 @@ body.tv .mv{display:none}
 .fit{display:grid;text-align:left;gap:1px}
 .fit small{margin-left:0}
 @media (max-width:760px){.sched{grid-template-columns:1fr}.bucket{position:static}}
+/* Lobby board: customer-facing, read-only. Shows vehicle, a masked name, a plain-language status and an
+   estimated ready time. Never shows notes, hours, techs, RO numbers, spots, prices or internal stage names. */
+.lobby-only{display:none}
+body.lobby{--scale:1.6}
+body.lobby .lobby-only{display:revert}
+body.lobby header .controls,body.lobby #tally,body.lobby #finder,body.lobby #notice{display:none!important}
+body.lobby main{overflow:hidden}
+#lobby-exit{margin-left:auto;font-size:.6em;opacity:.35}
+#lobby-exit:hover,#lobby-exit:focus-visible{opacity:1}
+.lb{display:flex;flex-direction:column;height:100%;gap:14px}
+.lb-sum{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:baseline;font-family:var(--f-display);font-size:1.5em;text-transform:uppercase;letter-spacing:.04em}
+.lb-sum b{font-size:1.3em;font-variant-numeric:tabular-nums;margin-right:.25em}
+.lb-sum .rdy b{color:var(--ok)}
+.lb-sum .pg{margin-left:auto;color:var(--muted);font-size:.8em}
+.lb-grid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(250px*var(--scale))),1fr));gap:14px;align-content:start}
+.lb-tile{background:var(--card);border:1px solid var(--line);border-left:10px solid var(--st1);border-radius:8px;padding:14px 16px;display:grid;gap:6px;align-content:start}
+.lb-tile.ready{border-left-color:var(--ok);box-shadow:0 0 0 2px var(--ok)}
+.lb-tile.wait{border-left-color:var(--warn)}
+.lb-tile .veh{font-size:1.3em}
+.lb-who{color:var(--muted);font-size:1em}
+.lb-st{justify-self:start;font-family:var(--f-display);font-weight:700;font-size:1.25em;text-transform:uppercase;letter-spacing:.04em;color:#fff;background:var(--st1);border-radius:4px;padding:2px 10px}
+.lb-tile.ready .lb-st{background:var(--ok)}
+.lb-tile.wait .lb-st{background:var(--warn)}
+.lb-eta{font-size:.95em;font-weight:500}
+.lb-foot{color:var(--muted);text-align:center;font-size:1em;padding-bottom:6px}
+.lb-tile[data-off]{display:none}
 </style>
 
 <header class="gut">
-  <div class="brand"><h1>Shop Schedule</h1><span class="clock" id="clock"></span></div>
+  <div class="brand"><h1 id="title">Shop Schedule</h1><span class="clock" id="clock"></span></div>
+  <button class="btn lobby-only" id="lobby-exit" type="button">Exit lobby board</button>
   <div class="controls">
     <div class="seg" role="group" aria-label="View">
       <button data-view="schedule" aria-pressed="true">Schedule</button>
@@ -229,6 +256,7 @@ body.tv .mv{display:none}
     </div>
     <button class="btn" id="cap-btn" type="button">Shop &amp; tech hours</button>
     <button class="btn" id="tv-btn" aria-pressed="false">TV mode</button>
+    <button class="btn" id="lobby-btn" type="button" title="Customer-facing board for the lobby screen">Lobby board</button>
   </div>
   <div class="tally" id="tally"></div>
 </header>
@@ -292,6 +320,11 @@ body.tv .mv{display:none}
         <label for="s-lunchh">Lunch length (h)<input id="s-lunchh" type="number" min="0" max="3" step="0.25" value="1"></label>
       </div>
       <label for="s-dspot">Default spot for cars not yet placed<select id="s-dspot"><option value="">None (show a No spot column)</option></select></label>
+      <div class="two">
+        <label for="s-diag">Diagnosis minimum (h)<input id="s-diag" type="number" min="0" max="8" step="0.5" value="2"></label>
+        <label for="s-lnames">Names on the lobby board<select id="s-lnames"><option value="initial">Last initial only (S.)</option><option value="last">Last name (Smith)</option><option value="none">No names</option></select></label>
+      </div>
+      <div class="cap-sum">Diagnosis jobs (cars in Diagnosis, and bookings whose work mentions "diag") hold at least this many hours unless "Hours left" is set on the car. 0 turns it off.</div>
       <div class="cap-sum" id="s-len"></div>
       <div class="hgrid" id="s-rows"></div>
       <button class="btn" type="button" id="s-add">Add tech</button>
@@ -375,13 +408,20 @@ function shares(x,kind){
   const synced=x.source==="shopmonkey";
   const total=synced?num(kind==="veh"?x.smHoursLeft:x.hours):num(kind==="veh"?x.hoursLeft:x.hours);
   const totalAuth=synced?num(kind==="veh"?x.smAuthHoursLeft:x.authHours):0;
-  const want=kind==="veh"&&synced&&hasNum(x.hoursLeft)?Math.max(0,num(x.hoursLeft)):total;
-  if(!synced||total<=0)return {total:want,auth:Math.min(totalAuth,want),parts:want>0?[{tech:x.tech||"",h:want,a:0}]:[]};
-  const f=want/total,parts=[];
-  Object.entries(x.techHours||{}).forEach(([t,v])=>{if(num(v.left)>0)parts.push({tech:t,h:num(v.left)*f,a:num(v.auth)*f})});
-  if(num(x.unassignedHours)>0)parts.push({tech:"",h:num(x.unassignedHours)*f,a:num(x.unassignedAuthHours)*f});
-  return {total:want,auth:totalAuth*f,parts}}
-function hoursLine(sh){return sh.total>0?`${fmtH(sh.total)} h left · ${fmtH(sh.auth)} h authorized`:"No labor hours left"}
+  const manual=kind==="veh"&&hasNum(x.hoursLeft);
+  let want=manual&&synced?Math.max(0,num(x.hoursLeft)):total;
+  /* Diagnosis minimum: a diagnosis job holds at least diagMin() hours, unless someone typed "Hours left". */
+  const floor=manual?0:diagFloor(x,kind),diag=floor>want+EPS;if(diag)want=floor;
+  if(!synced||total<=0)return {total:want,auth:Math.min(totalAuth,want),diag,parts:want>0?[{tech:x.tech||"",h:want,a:0}]:[]};
+  const f=want/total,af=diag?1:f,parts=[]; /* the minimum adds booked time, not authorized time */
+  Object.entries(x.techHours||{}).forEach(([t,v])=>{if(num(v.left)>0)parts.push({tech:t,h:num(v.left)*f,a:num(v.auth)*af})});
+  if(num(x.unassignedHours)>0)parts.push({tech:"",h:num(x.unassignedHours)*f,a:num(x.unassignedAuthHours)*af});
+  return {total:want,auth:totalAuth*af,diag,parts}}
+const DIAG_STAGE="Diagnosis",DIAG_RE=/\bdiag/i;
+function diagMin(){const c=cfg||{};return c.diagMinHours!=null&&hasNum(c.diagMinHours)?Math.max(0,num(c.diagMinHours)):2}
+function isDiag(x,kind){return kind==="veh"?x.stage===DIAG_STAGE:DIAG_RE.test(x.service||"")}
+function diagFloor(x,kind){return isDiag(x,kind)?diagMin():0}
+function hoursLine(sh){return sh.total>0?`${fmtH(sh.total)} h left · ${fmtH(sh.auth)} h authorized${sh.diag?" · diagnosis minimum":""}`:"No labor hours left"}
 function techLine(x){if(x.source!=="shopmonkey")return x.tech||"";
   const t=shares(x,x.start?"appt":"veh").parts.map(p=>{const m=p.tech?matchTech(p.tech):null;
     return `${p.tech||"Unassigned"} ${fmtH(p.h)} h${m&&!isOn(m)?" (off)":""}`});
@@ -457,7 +497,7 @@ function card(v,showStage){
 function apptItem(a){return `<div class="item appt${a.tentative?" tent":""}"><span class="t">${esc(fmtTime(a.start))}</span><div class="body">
   <div class="veh">${esc(vehName(a))}</div>
   <div class="meta">${esc(a.customer)}${a.service?" · "+esc(a.service):""}</div>
-  <div class="row"><span>${num(a.hours)?`<span class="hrs">${esc(hoursLine(shares(a,"appt")))}</span>`:`<span class="hrs">hours?</span>`} <span class="meta">${esc(techLine(a)||"Unassigned")}</span></span></div></div></div>`}
+  <div class="row"><span>${shares(a,"appt").total>0?`<span class="hrs">${esc(hoursLine(shares(a,"appt")))}</span>`:`<span class="hrs">hours?</span>`} <span class="meta">${esc(techLine(a)||"Unassigned")}</span></span></div></div></div>`}
 function dueItem(v,showDay){const lv=v.stage===READY?"ok":level(v);
   return `<button class="item card-due s-${lv}" data-id="${esc(v.id)}" type="button"><span class="t">${esc(showDay?fmtDay(v.promised):fmtTime(v.promised))}</span><div class="body">
   <div class="veh">${esc(v.year)} ${esc(v.make)} ${esc(v.model)}</div>
@@ -556,8 +596,52 @@ function renderFloor(main){
       <div class="lane-h"><h2>${s}${s===def?' <span class="dflt">default</span>':""}</h2><span class="n">${list.length?list.length:"Open"}</span></div>
       <div class="stack">${list.map(v=>card(v,true)).join("")}</div></section>`).join("")}</div>`}}
 
+/* ---------- lobby board (customer-facing, read-only) ----------
+   Only customer-safe fields: vehicle, color, a masked name, a plain status and a future ready time.
+   Internal stage names, notes, hours, techs, RO numbers, spots and anything priced stay off it. */
+const LOBBY_STATUS={"Diagnosis":["Inspecting","work"],"Service Advisor Review":["Reviewing findings","wait"],"Parts Hold":["Waiting on parts","wait"],
+  "In Progress":["Being repaired","work"],"Kniesels In Process":["Specialty work","work"],"Completed / File Review":["Final checks","work"],"Ready For Pickup":["Ready for pickup","ready"]};
+const LOBBY_ORDER={ready:0,work:1,wait:2},LOBBY_PAGE_MS=12000;
+let lobbyPage=0,lobbyPages=1,lobbyTimer=null;
+const isLobby=()=>document.body.classList.contains("lobby");
+function lobbyName(c){const mode=(cfg&&cfg.lobbyNames)||"initial",n=String(c||"").trim();
+  if(!n||mode==="none")return "";if(mode==="last")return n;return n[0].toUpperCase()+"."}
+function lobbyEta(v){if(!v.promised||v.stage===READY)return "";const t=Date.parse(v.promised);if(isNaN(t)||t<Date.now())return "";
+  const d=new Date(t);return "Estimated ready "+(sameDay(v.promised,new Date())?"today "+fmtTime(v.promised):fmtDay(d)+(d.getHours()||d.getMinutes()?" "+fmtTime(v.promised):""))}
+function lobbyTile(v){const [label,grp]=LOBBY_STATUS[v.stage]||["In the shop","work"],who=lobbyName(v.customer),eta=lobbyEta(v);
+  return `<div class="lb-tile ${grp==="work"?"":grp}"><div class="veh">${esc([v.year,v.make,v.model].filter(Boolean).join(" ")||"Vehicle")}</div>
+    ${v.color||who?`<div class="lb-who">${esc([v.color,who].filter(Boolean).join(" · "))}</div>`:""}
+    <span class="lb-st">${esc(label)}</span>${eta?`<div class="lb-eta">${esc(eta)}</div>`:""}</div>`}
+function renderLobby(main){
+  const grp=v=>(LOBBY_STATUS[v.stage]||["","work"])[1];
+  const list=vehicles.slice().sort((a,b)=>LOBBY_ORDER[grp(a)]-LOBBY_ORDER[grp(b)]||String(a.make).localeCompare(String(b.make))||String(a.model).localeCompare(String(b.model)));
+  const ready=list.filter(v=>grp(v)==="ready").length;
+  if(!list.length){main.innerHTML=`<div class="state"><h2>Welcome</h2>Ask the front desk about your vehicle.</div>`;return}
+  main.innerHTML=`<div class="lb"><div class="lb-sum"><span class="rdy"><b>${ready}</b>Ready for pickup</span><span><b>${list.length-ready}</b>In the shop</span><span class="pg" id="lb-pg"></span></div>
+    <div class="lb-grid" id="lb-grid">${list.map(lobbyTile).join("")}</div>
+    <div class="lb-foot">Questions about your vehicle? Please ask the front desk.</div></div>`;
+  paginateLobby()}
+/* Too many cars for one screen: split the grid into screen-sized pages by row and rotate through them. */
+function paginateLobby(){const g=$("lb-grid");if(!g)return;const tiles=[...g.children];tiles.forEach(t=>t.removeAttribute("data-off"));
+  const rows=[...new Set(tiles.map(t=>t.offsetTop))].sort((a,b)=>a-b);
+  const gap=parseFloat(getComputedStyle(g).rowGap)||0,rowH=Math.max(...tiles.map(t=>t.offsetHeight))+gap;
+  const per=Math.max(1,Math.floor((g.clientHeight+gap)/rowH));
+  lobbyPages=Math.max(1,Math.ceil(rows.length/per));if(lobbyPage>=lobbyPages)lobbyPage=0;
+  tiles.forEach(t=>{if(Math.floor(rows.indexOf(t.offsetTop)/per)!==lobbyPage)t.setAttribute("data-off","")});
+  $("lb-pg").textContent=lobbyPages>1?`Page ${lobbyPage+1} of ${lobbyPages}`:""}
+function setLobby(on){document.body.classList.toggle("lobby",on);$("title").textContent=on?"Vehicle Status":"Shop Schedule";
+  [...document.querySelectorAll("dialog")].forEach(d=>d.open&&d.close());
+  clearInterval(lobbyTimer);lobbyTimer=null;lobbyPage=0;
+  if(on){lobbyTimer=setInterval(()=>{if(lobbyPages>1){lobbyPage=(lobbyPage+1)%lobbyPages;paginateLobby()}},LOBBY_PAGE_MS);
+    if(navigator.wakeLock)navigator.wakeLock.request("screen").catch(()=>{});
+    if(document.documentElement.requestFullscreen&&!document.fullscreenElement)document.documentElement.requestFullscreen().catch(()=>{})}
+  else if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(()=>{});
+  if(location.hash!==(on?"#lobby":"")&&history.replaceState)history.replaceState(null,"",on?"#lobby":location.pathname+location.search);
+  render()}
+
 function render(){
   const main=$("main");
+  if(isLobby()){if(cfg!==null)renderLobby(main);return}
   $("notice").hidden=!(vehicles.some(v=>v.sample)||appts.some(a=>a.sample));
   $("finder").hidden=view!=="schedule";
   if(cfg===null)return;
@@ -658,7 +742,7 @@ function sumCap(){const s=draftShop(),L=lenOf(s);
   const off=techDraft.length-on.length;
   $("s-sum").textContent=techDraft.length?"Shop total"+(off?` (${on.length} on, ${off} off)`:"")+": "+WORK.map((d,i)=>`${DOW_NAMES[d]} ${fmtH(per[i])} h`).join(" · "):""}
 function openCap(){$("s-dspot").innerHTML=`<option value="">None (show a No spot column)</option>`+SPOTS.map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join("");
-  $("s-dspot").value=defaultSpot();const s=shop();$("s-open").value=s.open;$("s-close").value=s.close;$("s-lunch").value=s.lunchStart;$("s-lunchh").value=s.lunchHours;
+  $("s-dspot").value=defaultSpot();$("s-diag").value=fmtH(diagMin());$("s-lnames").value=(cfg&&cfg.lobbyNames)||"initial";const s=shop();$("s-open").value=s.open;$("s-close").value=s.close;$("s-lunch").value=s.lunchStart;$("s-lunchh").value=s.lunchHours;
   techDraft=techList().map(t=>({name:t.name,active:isOn(t),hours:Object.fromEntries(WORK.map(d=>[d,techLimit(t,d)]))}));
   techRows();$("s-err").hidden=true;$("s-save").disabled=!canWrite;$("sdlg").showModal()}
 ["s-open","s-close","s-lunch","s-lunchh"].forEach(i=>$(i).addEventListener("input",()=>{if(techDraft.length)readRows();sumCap()}));
@@ -670,7 +754,7 @@ $("s-cancel").onclick=()=>$("sdlg").close();
 $("s-save").onclick=async()=>{if(techDraft.length)readRows();
   const s=draftShop();if(lenOf(s)<=0){$("s-err").textContent="Closing time has to be after opening time plus lunch.";$("s-err").hidden=false;return}
   $("s-save").disabled=true;
-  try{await db.doc("config/shop").set({...s,defaultSpot:$("s-dspot").value,techs:techDraft.filter(t=>t.name)});$("sdlg").close()}
+  try{await db.doc("config/shop").set({...s,defaultSpot:$("s-dspot").value,diagMinHours:Math.min(lenOf(s),Math.max(0,num($("s-diag").value))),lobbyNames:$("s-lnames").value,techs:techDraft.filter(t=>t.name)});$("sdlg").close()}
   catch(e){showErr("s-err",e)}finally{$("s-save").disabled=!canWrite}};
 
 /* ---------- drag cars between spots (By spot view; off in TV mode and for view-only users) ----------
@@ -775,17 +859,22 @@ function setTV(on){document.body.classList.toggle("tv",on);$("tv-btn").setAttrib
 document.querySelectorAll("[data-view]").forEach(b=>b.onclick=()=>setView(b.dataset.view));
 $("tv-btn").onclick=()=>setTV(!document.body.classList.contains("tv"));
 $("cap-btn").onclick=openCap;
+$("lobby-btn").onclick=()=>setLobby(true);
+$("lobby-exit").onclick=()=>setLobby(false);
+window.addEventListener("resize",()=>{if(isLobby())paginateLobby()});
 $("pencil-btn").onclick=()=>openPencil();
 $("f-hours").addEventListener("input",render);
 $("quick").onclick=e=>{const b=e.target.closest("[data-h]");if(b){$("f-hours").value=b.dataset.h;render()}};
 $("fits").onclick=e=>{const b=e.target.closest("[data-date]");if(b)openPencil(b.dataset.date,b.dataset.tech)};
 ["p-date","p-tech","p-hours"].forEach(i=>$(i).addEventListener("input",preview));
+$("p-svc").addEventListener("input",()=>{if(DIAG_RE.test($("p-svc").value)&&num($("p-hours").value)<diagMin()){$("p-hours").value=diagMin();preview()}});
 $("main").addEventListener("click",e=>{if(e.target.closest("[data-cap]")){openCap();return}
   const so=e.target.closest("[data-sort]");if(so){stageSort=so.dataset.sort;store.set("pb-stage-sort",stageSort);render();return}
   const m=e.target.closest("[data-mv]");if(m){if(!m.disabled)moveJob(m.dataset.key,m.dataset.mv);return}
   const r=e.target.closest("[data-rm]");if(r){removeAppt(r.dataset.rm);return}
   if(e.target.closest("select"))return;
   if(Date.now()<noClickUntil)return;
+  if(isLobby())return;
   const c=e.target.closest(".card,.card-due");if(c)openEdit(c.dataset.id)});
 $("main").addEventListener("change",e=>{const s=e.target.closest("[data-assign]");if(s)assignAppt(s.dataset.assign,s.value)});
 $("d-cancel").onclick=()=>$("dlg").close();$("d-save").onclick=saveEdit;
@@ -801,7 +890,7 @@ stageSort=store.get("pb-stage-sort")==="tech"?"tech":"age";
 {const l=store.get("pb-late-sort");if(["late","stage","tech"].includes(l))lateSort=l}
 {const h=location.hash.slice(1),s=store.get("pb-view");view=VIEWS.includes(h)?h:VIEWS.includes(s)?s:"schedule";markView()}
 if(location.hash==="#tv"||store.get("pb-tv"))document.body.classList.add("tv"),$("tv-btn").setAttribute("aria-pressed","true");
-render();
+if(location.hash==="#lobby")setLobby(true);else render();
 
 (async()=>{
   db=window.claude?await window.claude.use("db"):null;
