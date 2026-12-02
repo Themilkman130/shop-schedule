@@ -28,11 +28,19 @@ Board documents written by the sync have `source: "shopmonkey"` and ids
 
 - **From ShopMonkey (overwritten each run):** RO, vehicle, customer, stage
   (ShopMonkey status), stage date, due date, techs, hours left per tech split
-  into authorized / not authorized.
+  into authorized / not authorized, and hours of labor done (`smHoursDone`).
+- **Work-done statuses:** an order in one of `work_done_statuses`
+  (Completed / File Review, Ready For Pickup) counts every labor line as done,
+  ticked or not, so a finished car frees its tech's time.
 - **Board only (never written by the sync):** `spot`, `note`, `schedOrder`,
   `hoursLeft` (a manual override of ShopMonkey's hours). Techs on ShopMonkey
   jobs are only assigned in ShopMonkey.
 - **Each run** also sets `config/sync` (`lastRun`, counts); the board header shows it and turns red after 3 hours.
+- **Hours done today:** `config/done` holds each tech's labor hours finished
+  today. ShopMonkey has no reliable completion time on a labor line, so the
+  sync notices lines that became done since its last run (`known` lists the
+  done lines it has seen). The tally starts over each Pacific day and isn't
+  capped, so a tech who beats book time shows hours over their limit.
 - **Removed:** cars whose order is archived or leaves the in-shop statuses;
   appointments that have arrived, passed or been cancelled; pencilled jobs
   that match a ShopMonkey appointment (same customer, same Pacific day);
@@ -45,7 +53,7 @@ out of the repo (`runs/` is git-ignored).
 
 1. `python3 -m shop_sync fetch --out RUN/sm.json`
 2. Save the board with the artifact-database tool (`list` with `out_dir` = `RUN/board`)
-   for `vehicles`, `appointments` and `config` (holds `shop` and `sync`). Write
+   for `vehicles`, `appointments` and `config` (holds `shop`, `sync` and `done`). Write
    `RUN/board/versions.json` mapping `"<collection>/<doc_id>"` to the
    `version` each listing reported.
 3. `python3 -m shop_sync plan --sm RUN/sm.json --board RUN/board --out RUN/plan`
