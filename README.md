@@ -12,7 +12,7 @@ works out which board documents to add, update or remove.
 | `shop_sync/fetch.py` | Pulls statuses, users, open orders, appointments, labor lines, vehicles and customers into one snapshot |
 | `shop_sync/sync.py` | Maps the snapshot onto board documents and plans the writes (pure functions, fully tested) |
 | `shop_sync/config.json` | Time zone, which ShopMonkey statuses count as in the shop or upcoming, tech names, limits |
-| `board/index.html` | Source of the board page (published to the artifact; keep the two in step) |
+| `board/index.html` | Source of the board page (published to the artifact; keep the two in step). Display only: the tech board by default, the lobby board at `#lobby` |
 | `tests/` | Unit tests on made-up data: `python3 -m unittest discover -s tests -t .` |
 
 ## Where the key comes from
@@ -28,13 +28,16 @@ Board documents written by the sync have `source: "shopmonkey"` and ids
 
 - **From ShopMonkey (overwritten each run):** RO, vehicle, customer, stage
   (ShopMonkey status), stage date, due date, techs, hours left per tech split
-  into authorized / not authorized, and hours of labor done (`smHoursDone`).
+  into authorized / not authorized, hours of labor done (`smHoursDone`), and
+  `apptStart`, when the car was booked to arrive (its latest appointment), so
+  the lobby board can list today's drop-offs after they arrive.
 - **Work-done statuses:** an order in one of `work_done_statuses`
   (Completed / File Review, Ready For Pickup) counts every labor line as done,
   ticked or not, so a finished car frees its tech's time.
 - **Board only (never written by the sync):** `spot`, `note`, `schedOrder`,
-  `hoursLeft` (a manual override of ShopMonkey's hours). Techs on ShopMonkey
-  jobs are only assigned in ShopMonkey.
+  `hoursLeft` (a manual override of ShopMonkey's hours). The board page no
+  longer edits these, but still honors `schedOrder` and `hoursLeft` if set.
+  Techs on ShopMonkey jobs are only assigned in ShopMonkey.
 - **Each run** also sets `config/sync` (`lastRun`, counts); the board header shows it and turns red after 3 hours.
 - **Hours done today:** `config/done` holds each tech's labor hours finished
   today. ShopMonkey has no reliable completion time on a labor line, so the
@@ -62,3 +65,32 @@ out of the repo (`runs/` is git-ignored).
    refused because a document changed, start again from step 2.
 
 If step 1 fails for any reason, stop: never plan from a partial snapshot.
+
+## The boards
+
+The page is display only: nothing on it can be clicked or edited, on a TV, a
+tech's laptop or a phone. It keeps the screen awake and redraws as the sync
+writes.
+
+- **Tech board** (default): a rolling 5 workdays, one column per day. Each
+  column shows every tech's booked hours against their hours that day (today:
+  hours still to go against what's left of the shop day, plus hours done
+  today from `config/done`), then the jobs in each tech's color with the
+  ShopMonkey status. Dashed cards are bookings not yet in the shop; grey dotted
+  cards have no tech. Cars in Parts Hold or Service Advisor Review sit in the
+  On hold strip and take no schedule time. On a big screen the type shrinks to
+  fit; past 70% each day shows "+N more".
+- **Lobby board** (`#lobby`): today's drop-offs (expected, or checked in) and
+  pick-ups (ready, or due today), with only the vehicle, its color, a masked
+  name and a plain status. No RO numbers, hours, techs, notes or prices. Long
+  lists turn pages every 12 seconds.
+
+Settings live in `config/shop` and are changed with the artifact-database tool
+(ask Claude), since the board has no settings screen:
+
+| Field | Meaning |
+|---|---|
+| `open`, `close`, `lunchStart`, `lunchHours` | Shop day |
+| `techs[]`: `name`, `active`, `hours` (per weekday 1-5), `color` | Techs on the schedule; `color` (e.g. `"#4f8cff"`) overrides the default palette, which follows list order |
+| `diagMinHours` | Least hours a diagnosis job holds (default 2, 0 turns it off) |
+| `lobbyNames` | `initial` (default, "S."), `last`, or `none` |

@@ -166,6 +166,15 @@ def desired_state(sm: dict, cfg: dict) -> dict:
     work_done = set(cfg.get("work_done_statuses") or [])
     done: dict[str, list] = {}  # every done labor line the snapshot holds, for the daily tally
 
+    # When each order's car was booked to arrive (latest live appointment), so the lobby
+    # board can list today's drop-offs after they turn into cars in the shop.
+    booked: dict[str, str] = {}
+    for a in sm["appointments"]:
+        oid, start = a.get("orderId"), a.get("startDate")
+        if oid and start and not a.get("cancellationNote"):
+            if oid not in booked or parse_ts(start) > parse_ts(booked[oid]):
+                booked[oid] = start
+
     out_v: dict[str, dict] = {}
     for o in sm["orders"]:
         stage = status_name.get(o.get("workflowStatusId"))
@@ -188,6 +197,7 @@ def desired_state(sm: dict, cfg: dict) -> dict:
             "tech": primary_tech(lab, names),
             "orderTechs": names,
             "authorized": bool(o.get("authorized")),
+            "apptStart": booked.get(o["id"]),
             **lab,
         }
 

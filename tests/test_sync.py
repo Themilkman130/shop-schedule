@@ -117,6 +117,10 @@ class DesiredTests(unittest.TestCase):
         self.assertEqual(v["tech"], "Cal D.")  # most hours left
         self.assertEqual(v["orderTechs"], ["Ann B.", "Cal D."])
 
+    def test_car_keeps_its_booked_arrival(self):
+        # a2 is o-101's appointment: the car arrived, so the appointment is gone but its time stays on the car
+        self.assertEqual(self.d["vehicles"]["sm-o-o-101"]["apptStart"], "2026-11-05T16:00:00Z")
+
     def test_appointments_skip_arrived_and_cancelled(self):
         self.assertEqual(sorted(self.d["appointments"]), ["sm-a-a1", "sm-a-a3"])
         a1 = self.d["appointments"]["sm-a-a1"]
