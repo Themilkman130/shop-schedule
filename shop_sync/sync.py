@@ -138,6 +138,41 @@ def customer_label(c: dict | None, fallback: str = "") -> str:
     return norm(c.get("companyName")) or norm(c.get("lastName")) or norm(c.get("firstName")) or norm(fallback)
 
 
+TAG_KEY = re.compile(r"tag|label", re.I)
+
+
+def order_tags(o: dict | None) -> list[dict]:
+    """Tags (ShopMonkey also calls them labels) on an order, as [{"name", "color"}].
+
+    Reads any list field whose name mentions tag or label. Items may be plain
+    strings or objects with a name and maybe a color.
+    """
+    out, seen = [], set()
+    for k, v in (o or {}).items():
+        if not TAG_KEY.search(k) or not isinstance(v, list):
+            continue
+        for item in v:
+            if isinstance(item, dict):
+                name = norm(item.get("name") or item.get("label") or item.get("title") or item.get("text"))
+                color = norm(item.get("color") or item.get("colorHex") or item.get("hexColor"))
+            else:
+                name, color = norm(item), ""
+            if name and name.lower() not in seen:
+                seen.add(name.lower())
+                out.append({"name": name, "color": color})
+    return out
+
+
+def tag_fields(orders: list[dict]) -> list[str]:
+    """Names of order fields that look like tags, with their value type, for checking what ShopMonkey sends."""
+    found = set()
+    for o in orders:
+        for k, v in o.items():
+            if TAG_KEY.search(k):
+                found.add(f"{k}:{type(v).__name__}")
+    return sorted(found)
+
+
 def vehicle_fields(v: dict | None) -> dict:
     v = v or {}
     return {
@@ -198,6 +233,7 @@ def desired_state(sm: dict, cfg: dict) -> dict:
             "orderTechs": names,
             "authorized": bool(o.get("authorized")),
             "apptStart": booked.get(o["id"]),
+            "tags": order_tags(o),
             **lab,
         }
 
@@ -242,8 +278,9 @@ def desired_state(sm: dict, cfg: dict) -> dict:
             "unassignedHours": lab["unassignedHours"],
             "unassignedAuthHours": lab["unassignedAuthHours"],
             "confirmed": a.get("confirmationStatus") == "Confirmed",
+            "tags": order_tags(o),
         }
-    return {"vehicles": out_v, "appointments": out_a, "matchPool": pool, "doneLines": done, "techLabels": sorted(set(tech_for.values()))}
+    return {"vehicles": out_v, "appointments": out_a, "matchPool": pool, "doneLines": done, "tagFields": tag_fields(sm["orders"]), "techLabels": sorted(set(tech_for.values()))}
 
 
 # ---------------------------------------------------------------- matching pencilled jobs
@@ -375,7 +412,8 @@ def plan_writes(desired: dict, board: dict, versions: dict, cfg: dict, now: date
 
     if live:
         status = {"lastRun": now.astimezone(tz).isoformat(timespec="seconds"),
-                  "cars": len(desired["vehicles"]), "appointments": len(desired["appointments"])}
+                  "cars": len(desired["vehicles"]), "appointments": len(desired["appointments"]),
+                  "tagFields": desired.get("tagFields", [])}
         put("set", "config", "sync", status)
 
     missing = sorted(set(cfg["techs"]) - set(desired["techLabels"]))
