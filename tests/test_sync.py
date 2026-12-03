@@ -117,6 +117,14 @@ class DesiredTests(unittest.TestCase):
         self.assertEqual(v["tech"], "Cal D.")  # most hours left
         self.assertEqual(v["orderTechs"], ["Ann B.", "Cal D."])
 
+    def test_tags_from_order(self):
+        sm = snapshot()
+        sm["orders"][0]["labels"] = [{"id": "l1", "name": "Comeback", "color": "#ff0000"}, {"name": "comeback"}, "Fleet"]
+        d = desired_state(sm, CFG)
+        self.assertEqual(d["vehicles"]["sm-o-o-101"]["tags"], [{"name": "Comeback", "color": "#ff0000"}, {"name": "Fleet", "color": ""}])
+        self.assertIn("labels:list", d["tagFields"])
+        self.assertEqual(self.d["vehicles"]["sm-o-o-101"]["tags"], [])
+
     def test_car_keeps_its_booked_arrival(self):
         # a2 is o-101's appointment: the car arrived, so the appointment is gone but its time stays on the car
         self.assertEqual(self.d["vehicles"]["sm-o-o-101"]["apptStart"], "2026-11-05T16:00:00Z")
