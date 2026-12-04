@@ -125,6 +125,14 @@ class DesiredTests(unittest.TestCase):
         self.assertIn("labels:list", d["tagFields"])
         self.assertEqual(self.d["vehicles"]["sm-o-o-101"]["tags"], [])
 
+    def test_service_advisor_from_order(self):
+        sm = snapshot()
+        sm["orders"][0]["serviceWriterId"] = "u3"
+        d = desired_state(sm, CFG)
+        self.assertEqual(d["vehicles"]["sm-o-o-101"]["advisor"], "Sam W.")
+        self.assertEqual(d["advisorFields"], ["serviceWriterId"])
+        self.assertEqual(self.d["vehicles"]["sm-o-o-101"]["advisor"], "")
+
     def test_car_keeps_its_booked_arrival(self):
         # a2 is o-101's appointment: the car arrived, so the appointment is gone but its time stays on the car
         self.assertEqual(self.d["vehicles"]["sm-o-o-101"]["apptStart"], "2026-11-05T16:00:00Z")

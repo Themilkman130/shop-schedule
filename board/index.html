@@ -2,12 +2,13 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Shop Schedule</title>
+<title>Shop Queue</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
 <style>
 /* Display-only boards for the shop. Nothing on this page writes to the database.
-   Default: the tech board (rolling 5 workdays, one column per day, every tech in their own color).
+   Default: the job queue (Ready to work / Being worked / Waiting), color coded by state, tech, tag, advisor and severity.
+   #schedule: the 5-day tech schedule (one column per day, every tech in their own color).
    #lobby: the customer-facing lobby board (today's drop-offs and pick-ups, no private details). */
 :root{
   --bg:#0f1318; --panel:#171c23; --card:#1d232c; --line:#262d37; --fg:#eef2f6; --muted:#8a96a6; --dim:#5c6775;
@@ -100,6 +101,37 @@ body.lobby{font-size:calc(18px*var(--scale))}
 .foot{text-align:center;color:var(--muted);font-size:1.15em}
 .pager{display:flex;gap:.35em;justify-content:center;padding-top:.5em}
 .pager i{width:.5em;height:.5em;border-radius:50%;background:var(--line)}.pager i.on{background:var(--fg)}
+
+
+/* ---------- queue board ---------- */
+.q{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:1em;align-items:start}
+.ql{background:var(--panel);border-radius:.9em;padding:.9em;display:flex;flex-direction:column;gap:.55em;min-width:0}
+.ql h2{margin:0 0 .15em;font-size:1.35em;display:flex;align-items:baseline;gap:.5em;flex-wrap:wrap}
+.ql h2 i{width:.7em;height:.7em;border-radius:50%;display:inline-block;align-self:center}
+.ql h2 small{color:var(--muted);font-size:.68em;font-weight:500}
+.qsub{font-size:.78em;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-top:.35em}
+.qc{--g:#7d8896;position:relative;background:var(--card);border-radius:.6em;border-left:.45em solid var(--g);padding:.55em .7em;
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.2em .7em;align-items:center}
+.qc .qn{font-size:1.6em;font-weight:800;color:var(--muted);min-width:1.3em;text-align:center;grid-row:span 2}
+.qc.nonum{grid-template-columns:minmax(0,1fr) auto}.qc.nonum .qn{display:none}.qc.nonum .m{grid-column:1/-1}
+.qc.nx{box-shadow:0 0 0 3px var(--ok);background:color-mix(in srgb,var(--ok) 9%,var(--card))}
+.qc.nx .qn{color:var(--ok)}
+.qc .nxl{position:absolute;top:-.65em;left:3.2em;background:var(--ok);color:#0b0e12;font-size:.68em;font-weight:800;padding:.1em .6em;border-radius:99em;letter-spacing:.06em}
+.qc .v{font-size:1.15em;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:.4em}
+.qc .h{font-size:1.15em;font-weight:800;white-space:nowrap;text-align:right}
+.qc .m{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:.3em .45em;align-items:center;font-size:.85em;color:#c6cfda;min-width:0}
+.qc .why{font-weight:700;color:var(--g)}
+.sev{width:.7em;height:.7em;border-radius:50%;flex:none;box-shadow:0 0 0 2px var(--card)}
+.sa{font-size:.78em;font-weight:800;padding:.1em .45em;border-radius:.3em;color:#0b0e12;background:var(--a,#9aa6b5)}
+.tg{font-size:.72em;font-weight:700;padding:.12em .55em;border-radius:99em;color:#0b0e12;background:var(--c,#9aa6b5);text-transform:uppercase;letter-spacing:.04em;white-space:nowrap}
+.tdot{display:inline-flex;align-items:center;gap:.3em;font-weight:600;color:var(--t)}.tdot i{width:.65em;height:.65em;border-radius:50%;background:var(--t)}
+.bay{display:grid;grid-template-columns:5.6em minmax(0,1fr);gap:.6em;align-items:start}
+.bay>b{display:flex;align-items:center;gap:.4em;font-size:1.05em;color:var(--t);padding-top:.55em}
+.bay>b i{width:.7em;height:.7em;border-radius:50%;background:var(--t)}
+.bay .jobsb{display:flex;flex-direction:column;gap:.45em;min-width:0}
+.free{color:var(--muted);font-style:italic;border:1px dashed var(--line);border-radius:.6em;padding:.6em .7em}
+.ql .more{color:var(--muted);font-size:.9em;text-align:center}
+@media (max-width:1100px){.q{grid-template-columns:minmax(0,1fr)}}
 
 /* phones and narrow laptop windows: days stack, the page scrolls */
 @media (max-width:1100px){
@@ -333,21 +365,97 @@ function paginateLobby(){
     lc.querySelector(".pager").innerHTML=n>1?Array.from({length:n},(_,i)=>`<i class="${i===pg?"on":""}"></i>`).join(""):""});
   clearTimeout(lobbyTimer);if(pages>1)lobbyTimer=setTimeout(()=>{lobbyPage++;paginateLobby()},LOBBY_PAGE_MS)}
 
+/* ---------- queue board (default view) ----------
+   Jobs sorted into what can be worked now, who is working what, and what is waiting.
+   Rules (adjust here):
+   - Being worked: In Progress with a tech on it.
+   - Ready to work: Diagnosis, In Progress with no tech yet, or Parts Hold tagged "Parts here".
+   - Waiting: Parts Hold (or tagged "Parts ordered"), Service Advisor Review, sublet (Kniesels).
+   - Done stages (File review, Ready for pickup) leave the queue; the header counts them.
+   Ready order: a "Next" tag first, then severity, then due date, then longest waiting. */
+const Q_DONE=["Completed / File Review","Ready For Pickup"],Q_SUBLET=["Kniesels In Process"];
+const RE_PARTS_HERE=/parts?\s*(here|in|received|arrived)/i,RE_PARTS_ORDERED=/parts?\s*ordered|waiting.*parts/i,RE_NEXT=/^next( up)?$/i;
+/* Severity from tags: 2 = red, 1 = orange. */
+const SEVERITY=[[/urgent|rush|asap|priority|comeback|safety/i,2],[/tow.?in|waiter|waiting customer/i,1]];
+const G={ready:"#3ecf8e",work:"#4f8cff",parts:"#f5a524",appr:"#c3a6ff",diag:"#7cc4ff",sublet:"#5ee0d0",book:"#9aa6b5"};
+const TAG_COLORS={red:"#f2555a",orange:"#ff8a3d",yellow:"#ffd23f",green:"#3ecf8e",blue:"#4f8cff",purple:"#b57bff",pink:"#ff5d8f",teal:"#2ec4b6",gray:"#9aa6b5",grey:"#9aa6b5",black:"#9aa6b5",white:"#e8edf2",brown:"#c8915a"};
+const ADV_PALETTE=["#e8edf2","#ffd23f","#5ad1ff","#9be15d","#ffb3c7","#e0a96d"];
+const tagsOf=x=>Array.isArray(x.tags)?x.tags:[];
+const hasTag=(x,re)=>tagsOf(x).some(t=>re.test(t.name||""));
+function tagColor(c){c=String(c||"").trim().toLowerCase();return /^#[0-9a-f]{3,8}$/.test(c)?c:TAG_COLORS[c]||"#9aa6b5"}
+function sevOf(x){let s=0;tagsOf(x).forEach(t=>SEVERITY.forEach(([re,v])=>{if(re.test(t.name||""))s=Math.max(s,v)}));return s}
+function advColor(name){const L=[...new Set(vehicles.concat(appts).map(x=>x.advisor).filter(Boolean))].sort();const i=L.indexOf(name);return ADV_PALETTE[(i<0?0:i)%ADV_PALETTE.length]}
+const initials=n=>String(n||"").replace(/\./g,"").split(/\s+/).filter(Boolean).map(w=>w[0].toUpperCase()).join("").slice(0,3);
+function jobTechs(v){const t=Object.keys(v.techHours||{}).filter(n=>num(v.techHours[n].left)>0);return (t.length?t:(v.orderTechs||[]).length?v.orderTechs:v.tech?[v.tech]:[]).filter(n=>matchTech(n))}
+function waited(iso){const h=(Date.now()-Date.parse(iso))/36e5;if(!isFinite(h)||h<0)return "";return h<1?"Waiting <1 h":h<24?`Waiting ${Math.round(h)} h`:`Waiting ${Math.round(h/24)} d`}
+function dueText(iso){if(!iso)return "";const d=new Date(iso),now=new Date(),dd=(dayStart(d)-dayStart(now))/864e5;
+  if(d<now)return "Past due";if(dd===0)return "Due today "+fmtTime(iso);if(dd===1)return "Due tomorrow";return "Due "+d.toLocaleDateString([], {weekday:"short"})}
+function classify(v){
+  if(Q_DONE.includes(v.stage))return "done";
+  if(Q_SUBLET.includes(v.stage))return "sublet";
+  if(v.stage==="Service Advisor Review")return "appr";
+  if(v.stage==="Parts Hold")return hasTag(v,RE_PARTS_HERE)?"ready":"parts";
+  if(hasTag(v,RE_PARTS_ORDERED)&&!hasTag(v,RE_PARTS_HERE))return "parts";
+  if(v.stage==="In Progress")return jobTechs(v).length?"work":"ready";
+  return "ready"}
+function qcard(x,o={}){
+  const g=o.g||"ready",sev=sevOf(x),h=x.start?num(x.hours):shares(x,"veh").total,techs=o.techs||[];
+  const tags=tagsOf(x).filter(t=>!RE_NEXT.test(t.name||"")).map(t=>`<span class="tg" style="--c:${tagColor(t.color)}">${esc(t.name)}</span>`).join("");
+  return `<div class="qc${o.next?" nx":""}${o.n?"":" nonum"}" style="--g:${G[g]}">${o.next?'<span class="nxl">NEXT UP</span>':""}
+    <div class="qn">${o.n||""}</div><div class="v">${sev?`<i class="sev" style="background:${sev>1?"var(--bad)":"var(--warn)"}" title="${sev>1?"Urgent":"Priority"}"></i>`:""}${esc(x.start&&!x.vehicle&&!x.make?"Booking, vehicle not entered":vehName(x))}</div><div class="h num">${h>0?fmtH(h)+" h":""}</div>
+    <div class="m">${x.advisor?`<span class="sa" style="--a:${advColor(x.advisor)}" title="Service advisor ${esc(x.advisor)}">${esc(initials(x.advisor))}</span>`:""}${o.why?`<span class="why">${esc(o.why)}</span>`:""}${tags}${techs.map(t=>`<span class="tdot" style="--t:${techColor(matchTech(t).name)}"><i></i>${esc(first(t))}</span>`).join("")}</div></div>`}
+function renderQueue(main){
+  const live=vehicles.filter(v=>!v.sample),by={ready:[],work:[],parts:[],appr:[],sublet:[],done:[]};
+  live.forEach(v=>by[classify(v)].push(v));
+  const rank=v=>[hasTag(v,RE_NEXT)?0:1,-sevOf(v),Date.parse(v.promised)||Infinity,Date.parse(v.stageSince)||0];
+  const cmp=(a,b)=>{const A=rank(a),B=rank(b);for(let i=0;i<A.length;i++)if(A[i]!==B[i])return A[i]-B[i];return 0};
+  by.ready.sort(cmp);
+  const readyH=by.ready.reduce((a,v)=>a+shares(v,"veh").total,0);
+  const readyCards=by.ready.map((v,i)=>qcard(v,{g:v.stage==="Diagnosis"?"diag":"ready",n:i+1,next:i===0,
+    why:[dueText(v.promised)||waited(v.stageSince),v.stage==="Diagnosis"?"Diagnosis":v.stage==="Parts Hold"?"Parts here":""].filter(Boolean).join(" · "),techs:jobTechs(v)})).join("");
+  const bays=activeTechs().map(t=>{const mine=by.work.filter(v=>jobTechs(v).includes(t.name));
+    return `<div class="bay" style="--t:${techColor(t.name)}"><b><i></i>${esc(first(t.name))}</b><div class="jobsb">${mine.length?mine.map(v=>qcard(v,{g:"work",
+      why:[num(v.smHoursDone)>0?`${fmtH(num(v.smHoursDone))} h done`:"",dueText(v.promised)].filter(Boolean).join(" · ")})).join(""):`<div class="free">Free · take #1 from Ready</div>`}</div></div>`}).join("");
+  const now=new Date(),days=workDays(2),coming=appts.filter(a=>!a.sample&&days.some(d=>sameDay(a.start,d))).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
+  const comingCards=coming.map(a=>qcard(a,{g:"book",why:(sameDay(a.start,now)?"Today ":"")+(sameDay(a.start,now)?fmtTime(a.start):new Date(a.start).toLocaleDateString([], {weekday:"short"})+" "+fmtTime(a.start)),techs:(a.orderTechs||[]).filter(matchTech)})).join("");
+  const wait=(title,list,g,why)=>list.length?`<div class="qsub">${title} · ${list.length}</div>${list.sort((a,b)=>Date.parse(a.stageSince)-Date.parse(b.stageSince)).map(v=>qcard(v,{g,why:why(v),techs:jobTechs(v)})).join("")}`:"";
+  const waiting=wait("Parts hold",by.parts,"parts",v=>waited(v.stageSince))+wait("Needs approval",by.appr,"appr",v=>waited(v.stageSince))+wait("At sublet",by.sublet,"sublet",v=>waited(v.stageSince));
+  main.innerHTML=`<div class="q">
+    <section class="ql" data-lane><h2><i style="background:${G.ready}"></i>Ready to work<small>${by.ready.length} jobs · ${fmtH(readyH)} h</small></h2>${readyCards||`<div class="empty">Nothing ready. Check Waiting.</div>`}</section>
+    <section class="ql" data-lane><h2><i style="background:${G.work}"></i>Being worked<small>${by.work.length} jobs</small></h2>${bays}${comingCards?`<div class="qsub">Coming in</div>${comingCards}`:""}</section>
+    <section class="ql" data-lane><h2><i style="background:${G.parts}"></i>Waiting<small>${by.parts.length+by.appr.length+by.sublet.length} jobs${by.done.length?` · ${by.done.length} finished`:""}</small></h2>${waiting||`<div class="empty">Nothing waiting.</div>`}</section></div>`}
+function queueLegend(){$("legend").innerHTML=[["Ready",G.ready],["Diagnosis",G.diag],["Being worked",G.work],["Parts hold",G.parts],["Needs approval",G.appr],["Sublet",G.sublet],["Booked",G.book]]
+  .map(([n,c])=>`<span><i class="sw" style="background:${c}"></i>${n}</span>`).join("")+`<span><i class="sw" style="background:var(--bad);border-radius:50%"></i>Urgent</span><span><i class="sw" style="background:var(--warn);border-radius:50%"></i>Priority</span>`}
+function fitLanes(){
+  const root=document.documentElement;root.style.setProperty("--scale",1);
+  if(innerWidth<=1100)return;
+  const over=()=>document.body.scrollHeight>innerHeight+1;
+  for(let s=1;s>=0.7&&over();s-=0.05)root.style.setProperty("--scale",s.toFixed(2));
+  if(!over())return;
+  const spare=innerHeight-document.querySelector("main").getBoundingClientRect().top-24;
+  document.querySelectorAll("[data-lane]").forEach(l=>{const cards=[...l.querySelectorAll(".qc")];let hidden=0;
+    while(l.offsetHeight>spare&&cards.length){cards.pop().remove();hidden++;
+      let m=l.querySelector(".more");if(!m){m=document.createElement("div");m.className="more";l.appendChild(m)}m.textContent=`+${hidden} more`}})}
+
 /* ---------- page ---------- */
 function tick(){const n=new Date(),lobby=isLobby();
   $("clock").innerHTML=`${esc(n.toLocaleDateString([], lobby?{weekday:"long",month:"long",day:"numeric"}:{weekday:"short",month:"short",day:"numeric"}))} · <b>${esc(n.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"}))}</b>`}
 function renderSync(){const el=$("sync");if(isLobby()||!syncInfo||!syncInfo.lastRun){el.hidden=true;return}
   const t=Date.parse(syncInfo.lastRun),stale=(Date.now()-t)/36e5>STALE_H;el.hidden=false;el.classList.toggle("stale",stale);
   el.querySelector("span").textContent=(stale?"Sync late · last ":"Synced ")+fmtTime(syncInfo.lastRun)}
+/* Views: the job queue (default), #schedule (5-day tech schedule), #lobby (customer board). */
+const viewOf=()=>location.hash==="#lobby"?"lobby":location.hash==="#schedule"?"schedule":"queue";
 function render(){
-  const lobby=isLobby(),main=$("main");
+  const view=viewOf(),lobby=view==="lobby",main=$("main");
   document.body.classList.toggle("lobby",lobby);
-  $("title").textContent=lobby?"Today at the shop":"Shop schedule";
-  document.title=lobby?"Shop Lobby":"Shop Schedule";
-  $("legend").hidden=lobby;if(!lobby)legend();
+  $("title").textContent=lobby?"Today at the shop":view==="schedule"?"Shop schedule":"Shop queue";
+  document.title=lobby?"Shop Lobby":view==="schedule"?"Shop Schedule":"Shop Queue";
+  $("legend").hidden=lobby;if(view==="schedule")legend();else if(view==="queue")queueLegend();
   tick();renderSync();
   if(!loaded)return;
-  if(lobby){renderLobby(main)}else{clearTimeout(lobbyTimer);renderTech(main);fitTech()}}
+  if(lobby){renderLobby(main);return}
+  clearTimeout(lobbyTimer);
+  if(view==="schedule"){renderTech(main);fitTech()}else{renderQueue(main);fitLanes()}}
 let rt=null;const soon=()=>{clearTimeout(rt);rt=setTimeout(render,150)};
 addEventListener("hashchange",()=>{lobbyPage=0;render()});
 addEventListener("resize",soon);

@@ -114,6 +114,22 @@ def done_lines(order_id: str, services: list[dict], tech_for: dict[str, str], fa
     return out
 
 
+ADVISOR_KEY = re.compile(r"writer|advisor", re.I)
+
+
+def order_advisor(order: dict | None, user_names: dict[str, str]) -> str:
+    """The order's service advisor ("Kim S."), from ShopMonkey's service writer id field."""
+    for k, v in (order or {}).items():
+        if ADVISOR_KEY.search(k) and isinstance(v, str) and v in user_names:
+            return user_names[v]
+    return ""
+
+
+def advisor_fields(orders: list[dict]) -> list[str]:
+    """Names of order fields that look like a service advisor, for checking what ShopMonkey sends."""
+    return sorted({k for o in orders for k in o if ADVISOR_KEY.search(k)})
+
+
 def order_techs(order: dict, tech_for: dict[str, str]) -> list[str]:
     return [tech_for[i] for i in order.get("assignedTechnicianIds") or [] if i in tech_for]
 
@@ -194,6 +210,7 @@ def desired_state(sm: dict, cfg: dict) -> dict:
         label = user_label(u)
         if label.lower() in wanted_techs:
             tech_for[u["id"]] = wanted_techs[label.lower()]
+    user_names = {u["id"]: user_label(u) for u in sm["users"]}
     vehicles = {v["id"]: v for v in sm["vehicles"]}
     customers = {c["id"]: c for c in sm["customers"]}
     in_shop = set(cfg["in_shop_statuses"])
@@ -234,6 +251,7 @@ def desired_state(sm: dict, cfg: dict) -> dict:
             "authorized": bool(o.get("authorized")),
             "apptStart": booked.get(o["id"]),
             "tags": order_tags(o),
+            "advisor": order_advisor(o, user_names),
             **lab,
         }
 
@@ -279,8 +297,9 @@ def desired_state(sm: dict, cfg: dict) -> dict:
             "unassignedAuthHours": lab["unassignedAuthHours"],
             "confirmed": a.get("confirmationStatus") == "Confirmed",
             "tags": order_tags(o),
+            "advisor": order_advisor(o, user_names),
         }
-    return {"vehicles": out_v, "appointments": out_a, "matchPool": pool, "doneLines": done, "tagFields": tag_fields(sm["orders"]), "techLabels": sorted(set(tech_for.values()))}
+    return {"vehicles": out_v, "appointments": out_a, "matchPool": pool, "doneLines": done, "tagFields": tag_fields(sm["orders"]), "advisorFields": advisor_fields(sm["orders"]), "techLabels": sorted(set(tech_for.values()))}
 
 
 # ---------------------------------------------------------------- matching pencilled jobs
@@ -413,7 +432,8 @@ def plan_writes(desired: dict, board: dict, versions: dict, cfg: dict, now: date
     if live:
         status = {"lastRun": now.astimezone(tz).isoformat(timespec="seconds"),
                   "cars": len(desired["vehicles"]), "appointments": len(desired["appointments"]),
-                  "tagFields": desired.get("tagFields", [])}
+                  "tagFields": desired.get("tagFields", []),
+                  "advisorFields": desired.get("advisorFields", [])}
         put("set", "config", "sync", status)
 
     missing = sorted(set(cfg["techs"]) - set(desired["techLabels"]))
