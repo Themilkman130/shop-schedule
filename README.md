@@ -12,7 +12,7 @@ works out which board documents to add, update or remove.
 | `shop_sync/fetch.py` | Pulls statuses, users, open orders, appointments, labor lines, vehicles and customers into one snapshot |
 | `shop_sync/sync.py` | Maps the snapshot onto board documents and plans the writes (pure functions, fully tested) |
 | `shop_sync/config.json` | Time zone, which ShopMonkey statuses count as in the shop or upcoming, tech names, limits |
-| `board/index.html` | Source of the board page (published to the artifact; keep the two in step). Display only: the tech board by default, the lobby board at `#lobby` |
+| `board/index.html` | Source of the board page (published to the artifact; keep the two in step). Display only: the job queue by default, the ready board at `#ready`, the 5-day schedule at `#schedule`, the lobby board at `#lobby` |
 | `tests/` | Unit tests on made-up data: `python3 -m unittest discover -s tests -t .` |
 
 ## Where the key comes from
@@ -30,7 +30,10 @@ Board documents written by the sync have `source: "shopmonkey"` and ids
   (ShopMonkey status), stage date, due date, techs, hours left per tech split
   into authorized / not authorized, hours of labor done (`smHoursDone`), `tags` ([{name, color}] from the
   order's labels), `advisor` (service writer, e.g. "Kim S."), parts counts
-  (`partsTotal`, `partsIn`, `partsWaiting` from the part lines' status fields), and
+  (`partsTotal`, `partsIn`, `partsWaiting` from the part lines' status fields),
+  per-service approval and parts (`services` [{name, auth, partsTotal, partsIn,
+  hours, hoursLeft}], `servicesAuth`, and `authPartsTotal` / `authPartsIn` /
+  `authPartsWaiting` counting parts on authorized services only), and
   `apptStart`, when the car was booked to arrive (its latest appointment), so
   the lobby board can list today's drop-offs after they arrive.
 - **Work-done statuses:** an order in one of `work_done_statuses`
@@ -88,6 +91,15 @@ writes.
   and a red/orange dot is severity from tags (Urgent, Rush, Comeback, Safety =
   red; Tow-In, Waiter = orange). The rules are constants at the top of the
   queue section in `board/index.html`.
+- **Ready board** (`#ready`): buckets from approvals, parts and labor instead
+  of ShopMonkey statuses. *Needs approval*: no authorized service (and no
+  `Authorized` / `Approved` tag). *Waiting on parts*: approved, but parts on
+  the authorized services aren't all received (or tagged "Parts ordered"),
+  plus cars at sublet. *Ready for repairs*: approved and every part on the
+  authorized services is in (or tagged "Parts here", or none needed), no
+  labor done yet; ordered like the queue. *In repair*: labor started on it.
+  Finished when all authorized labor is done or the order is Completed /
+  Ready For Pickup.
 - **5-day schedule** (`#schedule`): a rolling 5 workdays, one column per day. Each
   column shows every tech's booked hours against their hours that day (today:
   hours still to go against what's left of the shop day, plus hours done

@@ -85,6 +85,46 @@ def parts_summary(services: list[dict]) -> dict:
     return {"partsTotal": len(states), "partsIn": states.count("in"), "partsWaiting": states.count("waiting")}
 
 
+def _active_services(services: list[dict]):
+    for s in services or []:
+        if not (s.get("deferredDate") or s.get("recommended") or s.get("hidden")):
+            yield s
+
+
+def is_authorized(service: dict) -> bool:
+    return service.get("authorizationStatus") == "Authorized"
+
+
+def service_summary(services: list[dict]) -> dict:
+    """Per-service approval and parts, plus parts counts for authorized services only.
+
+    The approvals board calls a job ready for repairs when every authorized
+    service has all of its parts in.
+    """
+    rows, a_tot, a_in, a_wait, n_auth = [], 0, 0, 0, 0
+    for s in _active_services(services):
+        states = [part_state(p) for p in s.get("parts") or [] if isinstance(p, dict)]
+        auth = is_authorized(s)
+        hours = sum(float(l.get("hours") or 0) for l in s.get("labors") or [])
+        left = sum(float(l.get("hours") or 0) for l in s.get("labors") or [] if not l.get("completed"))
+        rows.append({"name": norm(s.get("name"))[:40], "auth": auth,
+                     "partsTotal": len(states), "partsIn": states.count("in"),
+                     "hours": r2(hours), "hoursLeft": r2(left)})
+        if auth:
+            n_auth += 1
+            a_tot += len(states)
+            a_in += states.count("in")
+            a_wait += states.count("waiting")
+    return {"services": rows, "servicesAuth": n_auth, "authPartsTotal": a_tot,
+            "authPartsIn": a_in, "authPartsWaiting": a_wait}
+
+
+def auth_values(services_by_order: dict) -> list[str]:
+    """Every authorizationStatus value seen on services, for checking."""
+    seen = {str(s.get("authorizationStatus")) for svcs in services_by_order.values() for s in svcs or []}
+    return sorted(seen)
+
+
 def part_fields(services_by_order: dict) -> dict:
     """Status-like fields on part lines and the values seen (no part names), for checking what ShopMonkey sends."""
     out: dict[str, set] = {}
@@ -126,7 +166,7 @@ def labor_summary(services: list[dict], tech_for: dict[str, str], fallback: str 
     techs: dict[str, dict] = {}
     left = auth = un = un_auth = done = 0.0
     for _, _, s, line in _labor_lines(services):
-        is_auth = s.get("authorizationStatus") == "Authorized"
+        is_auth = is_authorized(s)
         h = float(line.get("hours") or 0)
         if work_done or line.get("completed"):
             done += h
@@ -309,6 +349,7 @@ def desired_state(sm: dict, cfg: dict) -> dict:
             "advisor": order_advisor(o, user_names),
             **lab,
             **parts_summary(svcs),
+            **service_summary(svcs),
         }
 
     out_a: dict[str, dict] = {}
@@ -356,7 +397,7 @@ def desired_state(sm: dict, cfg: dict) -> dict:
             "tags": order_tags(o),
             "advisor": order_advisor(o, user_names),
         }
-    return {"vehicles": out_v, "appointments": out_a, "matchPool": pool, "doneLines": done, "tagFields": tag_fields(sm["orders"]), "advisorFields": advisor_fields(sm["orders"]), "partFields": part_fields(sm["services"]), "techLabels": sorted(set(tech_for.values()))}
+    return {"vehicles": out_v, "appointments": out_a, "matchPool": pool, "doneLines": done, "tagFields": tag_fields(sm["orders"]), "advisorFields": advisor_fields(sm["orders"]), "partFields": part_fields(sm["services"]), "authValues": auth_values(sm["services"]), "techLabels": sorted(set(tech_for.values()))}
 
 
 # ---------------------------------------------------------------- matching pencilled jobs
@@ -491,7 +532,8 @@ def plan_writes(desired: dict, board: dict, versions: dict, cfg: dict, now: date
                   "cars": len(desired["vehicles"]), "appointments": len(desired["appointments"]),
                   "tagFields": desired.get("tagFields", []),
                   "advisorFields": desired.get("advisorFields", []),
-                  "partFields": desired.get("partFields", {})}
+                  "partFields": desired.get("partFields", {}),
+                  "authValues": desired.get("authValues", [])}
         put("set", "config", "sync", status)
 
     missing = sorted(set(cfg["techs"]) - set(desired["techLabels"]))

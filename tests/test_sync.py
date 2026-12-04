@@ -2,7 +2,7 @@
 import unittest
 from datetime import datetime, timezone
 
-from shop_sync.sync import desired_state, part_state, parts_summary, done_lines, done_today, labor_summary, pencil_matches, plan_writes
+from shop_sync.sync import desired_state, part_state, parts_summary, service_summary, done_lines, done_today, labor_summary, pencil_matches, plan_writes
 from zoneinfo import ZoneInfo
 
 CFG = {
@@ -124,6 +124,25 @@ class DesiredTests(unittest.TestCase):
         self.assertEqual(d["vehicles"]["sm-o-o-101"]["tags"], [{"name": "Comeback", "color": "#ff0000"}, {"name": "Fleet", "color": ""}])
         self.assertIn("labels:list", d["tagFields"])
         self.assertEqual(self.d["vehicles"]["sm-o-o-101"]["tags"], [])
+
+    def test_service_summary_counts_parts_on_authorized_services_only(self):
+        svcs = [
+            {"name": "Brakes", "authorizationStatus": "Authorized", "labors": [{"hours": 2, "completed": True}, {"hours": 1}],
+             "parts": [{"quantity": 2, "receivedQuantity": 2}, {"status": "Ordered"}]},
+            {"name": "Wipers", "authorizationStatus": "Pending", "parts": [{"status": "Ordered"}]},
+            {"name": "Later", "authorizationStatus": "Authorized", "recommended": True, "parts": [{"status": "Ordered"}]},
+        ]
+        s = service_summary(svcs)
+        self.assertEqual((s["servicesAuth"], s["authPartsTotal"], s["authPartsIn"], s["authPartsWaiting"]), (1, 2, 1, 1))
+        self.assertEqual([r["name"] for r in s["services"]], ["Brakes", "Wipers"])
+        self.assertEqual((s["services"][0]["hours"], s["services"][0]["hoursLeft"]), (3, 1))
+        self.assertFalse(s["services"][1]["auth"])
+
+    def test_part_states_from_shopmonkey_purchase_status(self):
+        # Real part lines (Dec 4 sync): purchaseStatus is Fulfilled, Ordered or empty.
+        self.assertEqual(part_state({"inventoryStatus": "OnEstimate", "purchaseStatus": "Fulfilled", "quantity": 1}), "in")
+        self.assertEqual(part_state({"inventoryStatus": "None", "purchaseStatus": "Ordered", "quantity": 2}), "waiting")
+        self.assertEqual(part_state({"inventoryStatus": "OnEstimate", "purchaseStatus": None, "quantity": 1}), "unknown")
 
     def test_part_states(self):
         self.assertEqual(part_state({"quantity": 2, "fulfilledQuantity": 2}), "in")
