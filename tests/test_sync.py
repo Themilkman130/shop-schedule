@@ -138,6 +138,12 @@ class DesiredTests(unittest.TestCase):
         self.assertEqual((s["services"][0]["hours"], s["services"][0]["hoursLeft"]), (3, 1))
         self.assertFalse(s["services"][1]["auth"])
 
+    def test_part_states_from_shopmonkey_purchase_status(self):
+        # Real part lines (Dec 4 sync): purchaseStatus is Fulfilled, Ordered or empty.
+        self.assertEqual(part_state({"inventoryStatus": "OnEstimate", "purchaseStatus": "Fulfilled", "quantity": 1}), "in")
+        self.assertEqual(part_state({"inventoryStatus": "None", "purchaseStatus": "Ordered", "quantity": 2}), "waiting")
+        self.assertEqual(part_state({"inventoryStatus": "OnEstimate", "purchaseStatus": None, "quantity": 1}), "unknown")
+
     def test_part_states(self):
         self.assertEqual(part_state({"quantity": 2, "fulfilledQuantity": 2}), "in")
         self.assertEqual(part_state({"quantity": 2, "fulfilledQuantity": 1}), "waiting")

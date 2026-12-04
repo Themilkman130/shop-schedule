@@ -393,7 +393,9 @@ function dueText(iso){if(!iso)return "";const d=new Date(iso),now=new Date(),dd=
   if(d<now)return "Past due";if(dd===0)return "Due today "+fmtTime(iso);if(dd===1)return "Due tomorrow";return "Due "+d.toLocaleDateString([], {weekday:"short"})}
 /* Part lines on the job (from the sync): all in when every part with a known status is received. */
 const allPartsIn=v=>num(v.partsTotal)>0&&num(v.partsIn)>=num(v.partsTotal);
-function partsText(v){const t=num(v.partsTotal);if(!t)return "";const i=num(v.partsIn);return i>=t?"All parts in":`Parts ${i}/${t} in`}
+/* Not ordered = a part line with no purchase status yet (ShopMonkey purchaseStatus empty). */
+function notOrdered(t,i,w){const n=t-i-w;return n>0?` · ${n} not ordered`:""}
+function partsText(v){const t=num(v.partsTotal);if(!t)return "";const i=num(v.partsIn);return i>=t?"All parts in":`Parts ${i}/${t} in`+notOrdered(t,i,num(v.partsWaiting))}
 function classify(v){
   if(Q_DONE.includes(v.stage))return "done";
   if(Q_SUBLET.includes(v.stage))return "sublet";
@@ -447,7 +449,8 @@ function stepOf(v){
   return started?"work":"ready"}
 function approvedText(v){const ap=approvalOf(v);if(ap.a==null||!ap.n)return ap.tag?"Authorized tag":"";
   return ap.a>=ap.n?(ap.n>1?`All ${ap.n} services approved`:"Approved"):`${ap.a} of ${ap.n} services approved`}
-function partsBar(v){const ap=approvalOf(v);if(hasTag(v,RE_PARTS_HERE)&&ap.pi<ap.pt)return "Parts here tag";if(!ap.known)return "";if(!ap.pt)return "No parts needed";return ap.pi>=ap.pt?`All ${ap.pt} parts in`:`Parts ${ap.pi}/${ap.pt} in`}
+function partsBar(v){const ap=approvalOf(v);if(hasTag(v,RE_PARTS_HERE)&&ap.pi<ap.pt)return "Parts here tag";if(!ap.known)return "";if(!ap.pt)return "No parts needed";const w=ap.a!=null&&ap.a>0?num(v.authPartsWaiting):num(v.partsWaiting);
+  return ap.pi>=ap.pt?`All ${ap.pt} parts in`:`Parts ${ap.pi}/${ap.pt} in`+notOrdered(ap.pt,ap.pi,w)}
 function renderReady(main){
   const live=vehicles.filter(v=>!v.sample),by={appr:[],parts:[],sublet:[],ready:[],work:[],done:[]};
   live.forEach(v=>by[stepOf(v)].push(v));
