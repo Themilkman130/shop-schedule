@@ -28,7 +28,9 @@ Board documents written by the sync have `source: "shopmonkey"` and ids
 
 - **From ShopMonkey (overwritten each run):** RO, vehicle, customer, stage
   (ShopMonkey status), stage date, due date, techs, hours left per tech split
-  into authorized / not authorized, hours of labor done (`smHoursDone`), and
+  into authorized / not authorized, hours of labor done (`smHoursDone`), `tags` ([{name, color}] from the
+  order's labels), `advisor` (service writer, e.g. "Kim S."), parts counts
+  (`partsTotal`, `partsIn`, `partsWaiting` from the part lines' status fields), and
   `apptStart`, when the car was booked to arrive (its latest appointment), so
   the lobby board can list today's drop-offs after they arrive.
 - **Work-done statuses:** an order in one of `work_done_statuses`
@@ -72,7 +74,21 @@ The page is display only: nothing on it can be clicked or edited, on a TV, a
 tech's laptop or a phone. It keeps the screen awake and redraws as the sync
 writes.
 
-- **Tech board** (default): a rolling 5 workdays, one column per day. Each
+- **Job queue** (default): what can be worked next, instead of who it's
+  assigned to. Three columns:
+  - *Ready to work*, numbered, #1 marked NEXT UP: Diagnosis, In Progress with
+    no tech on it, and Parts Hold jobs whose parts are all received (or tagged "Parts here"). Order: a `Next`
+    tag, then severity, then due date, then longest waiting.
+  - *Being worked*: each active tech and their In Progress jobs ("Free" when
+    none), then bookings coming in today and the next workday.
+  - *Waiting*: Parts Hold (or tagged "Parts ordered"), Service Advisor Review,
+    sublet (Kniesels). Completed / Ready For Pickup leave the queue.
+  Color: the card's left edge is its state, a dot is the tech, chips are the
+  ShopMonkey tags in their colors, a badge is the service advisor's initials,
+  and a red/orange dot is severity from tags (Urgent, Rush, Comeback, Safety =
+  red; Tow-In, Waiter = orange). The rules are constants at the top of the
+  queue section in `board/index.html`.
+- **5-day schedule** (`#schedule`): a rolling 5 workdays, one column per day. Each
   column shows every tech's booked hours against their hours that day (today:
   hours still to go against what's left of the shop day, plus hours done
   today from `config/done`), then the jobs in each tech's color with the
