@@ -43,6 +43,61 @@ def local_day(ts, tz: ZoneInfo):
     return t.astimezone(tz).date() if t else None
 
 
+# ---------------------------------------------------------------- parts
+
+PART_KEY = re.compile(r"status|order|receiv|fulfil|arriv|stock|quantity|qty", re.I)
+PART_IN = re.compile(r"receiv|fulfil|arriv|in.?stock|on.?hand|picked|install|complete|here", re.I)
+PART_WAIT = re.compile(r"order|pending|back.?order|request|need|transit|ship|quote", re.I)
+
+
+def _parts(services: list[dict]):
+    for s in services or []:
+        if s.get("deferredDate") or s.get("recommended") or s.get("hidden"):
+            continue
+        for part in s.get("parts") or []:
+            if isinstance(part, dict):
+                yield part
+
+
+def part_state(part: dict) -> str:
+    """"in", "waiting" or "unknown" for one part line, from whatever status fields ShopMonkey sends."""
+    qty = None
+    for k, v in part.items():
+        if re.fullmatch(r"quantity|qty", k, re.I) and isinstance(v, (int, float)):
+            qty = v
+    for k, v in part.items():  # counts like fulfilledQuantity / receivedQuantity
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and PART_IN.search(k) and qty:
+            return "in" if v >= qty else "waiting"
+    for k, v in part.items():  # flags like received / fulfilled / ordered
+        if isinstance(v, bool) and PART_IN.search(k):
+            return "in" if v else "waiting"
+    for k, v in part.items():  # status words
+        if isinstance(v, str) and re.search(r"status|state", k, re.I) and v.strip():
+            if PART_IN.search(v):
+                return "in"
+            if PART_WAIT.search(v):
+                return "waiting"
+    return "unknown"
+
+
+def parts_summary(services: list[dict]) -> dict:
+    states = [part_state(p) for p in _parts(services)]
+    return {"partsTotal": len(states), "partsIn": states.count("in"), "partsWaiting": states.count("waiting")}
+
+
+def part_fields(services_by_order: dict) -> dict:
+    """Status-like fields on part lines and the values seen (no part names), for checking what ShopMonkey sends."""
+    out: dict[str, set] = {}
+    for svcs in services_by_order.values():
+        for p in _parts(svcs):
+            for k, v in p.items():
+                if PART_KEY.search(k):
+                    vals = out.setdefault(f"{k}:{type(v).__name__}", set())
+                    if isinstance(v, (str, bool)) and len(vals) < 12:
+                        vals.add(str(v)[:40])
+    return {k: sorted(v) for k, v in sorted(out.items())}
+
+
 # ---------------------------------------------------------------- labor
 
 def _labor_lines(services: list[dict]):
@@ -253,6 +308,7 @@ def desired_state(sm: dict, cfg: dict) -> dict:
             "tags": order_tags(o),
             "advisor": order_advisor(o, user_names),
             **lab,
+            **parts_summary(svcs),
         }
 
     out_a: dict[str, dict] = {}
@@ -293,13 +349,14 @@ def desired_state(sm: dict, cfg: dict) -> dict:
             "tech": primary_tech(lab, names),
             "orderTechs": names,
             "techHours": lab["techHours"],
+            **parts_summary(sm["services"].get(a.get("orderId") or "", []) if o else []),
             "unassignedHours": lab["unassignedHours"],
             "unassignedAuthHours": lab["unassignedAuthHours"],
             "confirmed": a.get("confirmationStatus") == "Confirmed",
             "tags": order_tags(o),
             "advisor": order_advisor(o, user_names),
         }
-    return {"vehicles": out_v, "appointments": out_a, "matchPool": pool, "doneLines": done, "tagFields": tag_fields(sm["orders"]), "advisorFields": advisor_fields(sm["orders"]), "techLabels": sorted(set(tech_for.values()))}
+    return {"vehicles": out_v, "appointments": out_a, "matchPool": pool, "doneLines": done, "tagFields": tag_fields(sm["orders"]), "advisorFields": advisor_fields(sm["orders"]), "partFields": part_fields(sm["services"]), "techLabels": sorted(set(tech_for.values()))}
 
 
 # ---------------------------------------------------------------- matching pencilled jobs
@@ -433,7 +490,8 @@ def plan_writes(desired: dict, board: dict, versions: dict, cfg: dict, now: date
         status = {"lastRun": now.astimezone(tz).isoformat(timespec="seconds"),
                   "cars": len(desired["vehicles"]), "appointments": len(desired["appointments"]),
                   "tagFields": desired.get("tagFields", []),
-                  "advisorFields": desired.get("advisorFields", [])}
+                  "advisorFields": desired.get("advisorFields", []),
+                  "partFields": desired.get("partFields", {})}
         put("set", "config", "sync", status)
 
     missing = sorted(set(cfg["techs"]) - set(desired["techLabels"]))

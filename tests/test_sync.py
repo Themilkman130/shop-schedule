@@ -2,7 +2,7 @@
 import unittest
 from datetime import datetime, timezone
 
-from shop_sync.sync import desired_state, done_lines, done_today, labor_summary, pencil_matches, plan_writes
+from shop_sync.sync import desired_state, part_state, parts_summary, done_lines, done_today, labor_summary, pencil_matches, plan_writes
 from zoneinfo import ZoneInfo
 
 CFG = {
@@ -124,6 +124,18 @@ class DesiredTests(unittest.TestCase):
         self.assertEqual(d["vehicles"]["sm-o-o-101"]["tags"], [{"name": "Comeback", "color": "#ff0000"}, {"name": "Fleet", "color": ""}])
         self.assertIn("labels:list", d["tagFields"])
         self.assertEqual(self.d["vehicles"]["sm-o-o-101"]["tags"], [])
+
+    def test_part_states(self):
+        self.assertEqual(part_state({"quantity": 2, "fulfilledQuantity": 2}), "in")
+        self.assertEqual(part_state({"quantity": 2, "fulfilledQuantity": 1}), "waiting")
+        self.assertEqual(part_state({"received": True}), "in")
+        self.assertEqual(part_state({"ordered": True, "received": False}), "waiting")
+        self.assertEqual(part_state({"status": "Ordered"}), "waiting")
+        self.assertEqual(part_state({"status": "Received"}), "in")
+        self.assertEqual(part_state({"name": "Rotor"}), "unknown")
+        svcs = [{"parts": [{"received": True}, {"status": "Back Order"}, {"name": "x"}]},
+                {"recommended": True, "parts": [{"received": False}]}]
+        self.assertEqual(parts_summary(svcs), {"partsTotal": 3, "partsIn": 1, "partsWaiting": 1})
 
     def test_service_advisor_from_order(self):
         sm = snapshot()

@@ -369,7 +369,7 @@ function paginateLobby(){
    Jobs sorted into what can be worked now, who is working what, and what is waiting.
    Rules (adjust here):
    - Being worked: In Progress with a tech on it.
-   - Ready to work: Diagnosis, In Progress with no tech yet, or Parts Hold tagged "Parts here".
+   - Ready to work: Diagnosis, In Progress with no tech yet, or Parts Hold with every part received (or tagged "Parts here").
    - Waiting: Parts Hold (or tagged "Parts ordered"), Service Advisor Review, sublet (Kniesels).
    - Done stages (File review, Ready for pickup) leave the queue; the header counts them.
    Ready order: a "Next" tag first, then severity, then due date, then longest waiting. */
@@ -390,11 +390,14 @@ function jobTechs(v){const t=Object.keys(v.techHours||{}).filter(n=>num(v.techHo
 function waited(iso){const h=(Date.now()-Date.parse(iso))/36e5;if(!isFinite(h)||h<0)return "";return h<1?"Waiting <1 h":h<24?`Waiting ${Math.round(h)} h`:`Waiting ${Math.round(h/24)} d`}
 function dueText(iso){if(!iso)return "";const d=new Date(iso),now=new Date(),dd=(dayStart(d)-dayStart(now))/864e5;
   if(d<now)return "Past due";if(dd===0)return "Due today "+fmtTime(iso);if(dd===1)return "Due tomorrow";return "Due "+d.toLocaleDateString([], {weekday:"short"})}
+/* Part lines on the job (from the sync): all in when every part with a known status is received. */
+const allPartsIn=v=>num(v.partsTotal)>0&&num(v.partsIn)>=num(v.partsTotal);
+function partsText(v){const t=num(v.partsTotal);if(!t)return "";const i=num(v.partsIn);return i>=t?"All parts in":`Parts ${i}/${t} in`}
 function classify(v){
   if(Q_DONE.includes(v.stage))return "done";
   if(Q_SUBLET.includes(v.stage))return "sublet";
   if(v.stage==="Service Advisor Review")return "appr";
-  if(v.stage==="Parts Hold")return hasTag(v,RE_PARTS_HERE)?"ready":"parts";
+  if(v.stage==="Parts Hold")return hasTag(v,RE_PARTS_HERE)||allPartsIn(v)?"ready":"parts";
   if(hasTag(v,RE_PARTS_ORDERED)&&!hasTag(v,RE_PARTS_HERE))return "parts";
   if(v.stage==="In Progress")return jobTechs(v).length?"work":"ready";
   return "ready"}
@@ -412,14 +415,14 @@ function renderQueue(main){
   by.ready.sort(cmp);
   const readyH=by.ready.reduce((a,v)=>a+shares(v,"veh").total,0);
   const readyCards=by.ready.map((v,i)=>qcard(v,{g:v.stage==="Diagnosis"?"diag":"ready",n:i+1,next:i===0,
-    why:[dueText(v.promised)||waited(v.stageSince),v.stage==="Diagnosis"?"Diagnosis":v.stage==="Parts Hold"?"Parts here":""].filter(Boolean).join(" · "),techs:jobTechs(v)})).join("");
+    why:[dueText(v.promised)||waited(v.stageSince),v.stage==="Diagnosis"?"Diagnosis":v.stage==="Parts Hold"?(partsText(v)||"Parts here"):""].filter(Boolean).join(" · "),techs:jobTechs(v)})).join("");
   const bays=activeTechs().map(t=>{const mine=by.work.filter(v=>jobTechs(v).includes(t.name));
     return `<div class="bay" style="--t:${techColor(t.name)}"><b><i></i>${esc(first(t.name))}</b><div class="jobsb">${mine.length?mine.map(v=>qcard(v,{g:"work",
       why:[num(v.smHoursDone)>0?`${fmtH(num(v.smHoursDone))} h done`:"",dueText(v.promised)].filter(Boolean).join(" · ")})).join(""):`<div class="free">Free · take #1 from Ready</div>`}</div></div>`}).join("");
   const now=new Date(),days=workDays(2),coming=appts.filter(a=>!a.sample&&days.some(d=>sameDay(a.start,d))).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
   const comingCards=coming.map(a=>qcard(a,{g:"book",why:(sameDay(a.start,now)?"Today ":"")+(sameDay(a.start,now)?fmtTime(a.start):new Date(a.start).toLocaleDateString([], {weekday:"short"})+" "+fmtTime(a.start)),techs:(a.orderTechs||[]).filter(matchTech)})).join("");
   const wait=(title,list,g,why)=>list.length?`<div class="qsub">${title} · ${list.length}</div>${list.sort((a,b)=>Date.parse(a.stageSince)-Date.parse(b.stageSince)).map(v=>qcard(v,{g,why:why(v),techs:jobTechs(v)})).join("")}`:"";
-  const waiting=wait("Parts hold",by.parts,"parts",v=>waited(v.stageSince))+wait("Needs approval",by.appr,"appr",v=>waited(v.stageSince))+wait("At sublet",by.sublet,"sublet",v=>waited(v.stageSince));
+  const waiting=wait("Parts hold",by.parts,"parts",v=>[partsText(v),waited(v.stageSince)].filter(Boolean).join(" · "))+wait("Needs approval",by.appr,"appr",v=>waited(v.stageSince))+wait("At sublet",by.sublet,"sublet",v=>waited(v.stageSince));
   main.innerHTML=`<div class="q">
     <section class="ql" data-lane><h2><i style="background:${G.ready}"></i>Ready to work<small>${by.ready.length} jobs · ${fmtH(readyH)} h</small></h2>${readyCards||`<div class="empty">Nothing ready. Check Waiting.</div>`}</section>
     <section class="ql" data-lane><h2><i style="background:${G.work}"></i>Being worked<small>${by.work.length} jobs</small></h2>${bays}${comingCards?`<div class="qsub">Coming in</div>${comingCards}`:""}</section>

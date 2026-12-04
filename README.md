@@ -29,7 +29,8 @@ Board documents written by the sync have `source: "shopmonkey"` and ids
 - **From ShopMonkey (overwritten each run):** RO, vehicle, customer, stage
   (ShopMonkey status), stage date, due date, techs, hours left per tech split
   into authorized / not authorized, hours of labor done (`smHoursDone`), `tags` ([{name, color}] from the
-  order's labels), `advisor` (service writer, e.g. "Kim S."), and
+  order's labels), `advisor` (service writer, e.g. "Kim S."), parts counts
+  (`partsTotal`, `partsIn`, `partsWaiting` from the part lines' status fields), and
   `apptStart`, when the car was booked to arrive (its latest appointment), so
   the lobby board can list today's drop-offs after they arrive.
 - **Work-done statuses:** an order in one of `work_done_statuses`
@@ -76,7 +77,7 @@ writes.
 - **Job queue** (default): what can be worked next, instead of who it's
   assigned to. Three columns:
   - *Ready to work*, numbered, #1 marked NEXT UP: Diagnosis, In Progress with
-    no tech on it, and Parts Hold jobs tagged "Parts here". Order: a `Next`
+    no tech on it, and Parts Hold jobs whose parts are all received (or tagged "Parts here"). Order: a `Next`
     tag, then severity, then due date, then longest waiting.
   - *Being worked*: each active tech and their In Progress jobs ("Free" when
     none), then bookings coming in today and the next workday.
