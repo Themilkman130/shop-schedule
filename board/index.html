@@ -105,6 +105,7 @@ body.lobby{font-size:calc(18px*var(--scale))}
 
 /* ---------- queue board ---------- */
 .q{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:1em;align-items:start}
+.q.q4{grid-template-columns:repeat(4,minmax(0,1fr))}
 .ql{background:var(--panel);border-radius:.9em;padding:.9em;display:flex;flex-direction:column;gap:.55em;min-width:0}
 .ql h2{margin:0 0 .15em;font-size:1.35em;display:flex;align-items:baseline;gap:.5em;flex-wrap:wrap}
 .ql h2 i{width:.7em;height:.7em;border-radius:50%;display:inline-block;align-self:center}
@@ -131,7 +132,7 @@ body.lobby{font-size:calc(18px*var(--scale))}
 .bay .jobsb{display:flex;flex-direction:column;gap:.45em;min-width:0}
 .free{color:var(--muted);font-style:italic;border:1px dashed var(--line);border-radius:.6em;padding:.6em .7em}
 .ql .more{color:var(--muted);font-size:.9em;text-align:center}
-@media (max-width:1100px){.q{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:1100px){.q,.q.q4{grid-template-columns:minmax(0,1fr)}}
 
 /* phones and narrow laptop windows: days stack, the page scrolls */
 @media (max-width:1100px){
@@ -427,6 +428,49 @@ function renderQueue(main){
     <section class="ql" data-lane><h2><i style="background:${G.ready}"></i>Ready to work<small>${by.ready.length} jobs · ${fmtH(readyH)} h</small></h2>${readyCards||`<div class="empty">Nothing ready. Check Waiting.</div>`}</section>
     <section class="ql" data-lane><h2><i style="background:${G.work}"></i>Being worked<small>${by.work.length} jobs</small></h2>${bays}${comingCards?`<div class="qsub">Coming in</div>${comingCards}`:""}</section>
     <section class="ql" data-lane><h2><i style="background:${G.parts}"></i>Waiting<small>${by.parts.length+by.appr.length+by.sublet.length} jobs${by.done.length?` · ${by.done.length} finished`:""}</small></h2>${waiting||`<div class="empty">Nothing waiting.</div>`}</section></div>`}
+/* ---------- approvals board (#ready): buckets from approvals, parts and labor, not ShopMonkey statuses ---------- */
+const RE_AUTH_TAG=/^(authori[sz]ed|approved)$/i;
+function approvalOf(v){const svcs=Array.isArray(v.services)?v.services:null;
+  const n=svcs?svcs.length:0,a=hasNum(v.servicesAuth)?num(v.servicesAuth):null,tag=hasTag(v,RE_AUTH_TAG);
+  const ok=tag||(a!=null?a>0:(v.authorized||num(v.smAuthHoursLeft)>0));
+  const pt=a!=null&&a>0?num(v.authPartsTotal):num(v.partsTotal),pi=a!=null&&a>0?num(v.authPartsIn):num(v.partsIn);
+  const here=hasTag(v,RE_PARTS_HERE),ordered=hasTag(v,RE_PARTS_ORDERED);
+  return {ok,tag,n,a,pt,pi,known:hasNum(v.partsTotal),partsIn:here||(!ordered&&pi>=pt)}}
+function stepOf(v){
+  if(Q_DONE.includes(v.stage))return "done";
+  const ap=approvalOf(v);
+  if(!ap.ok)return "appr";
+  if(Q_SUBLET.includes(v.stage))return "sublet";
+  if(!ap.partsIn)return "parts";
+  const started=num(v.smHoursDone)>0||(v.stage==="In Progress"&&jobTechs(v).length>0);
+  if(started&&num(v.smAuthHoursLeft||v.smHoursLeft)<=0)return "done";
+  return started?"work":"ready"}
+function approvedText(v){const ap=approvalOf(v);if(ap.a==null||!ap.n)return ap.tag?"Authorized tag":"";
+  return ap.a>=ap.n?(ap.n>1?`All ${ap.n} services approved`:"Approved"):`${ap.a} of ${ap.n} services approved`}
+function partsBar(v){const ap=approvalOf(v);if(hasTag(v,RE_PARTS_HERE)&&ap.pi<ap.pt)return "Parts here tag";if(!ap.known)return "";if(!ap.pt)return "No parts needed";return ap.pi>=ap.pt?`All ${ap.pt} parts in`:`Parts ${ap.pi}/${ap.pt} in`}
+function renderReady(main){
+  const live=vehicles.filter(v=>!v.sample),by={appr:[],parts:[],sublet:[],ready:[],work:[],done:[]};
+  live.forEach(v=>by[stepOf(v)].push(v));
+  const rank=v=>[hasTag(v,RE_NEXT)?0:1,-sevOf(v),Date.parse(v.promised)||Infinity,Date.parse(v.stageSince)||0];
+  const cmp=(a,b)=>{const A=rank(a),B=rank(b);for(let i=0;i<A.length;i++)if(A[i]!==B[i])return A[i]-B[i];return 0};
+  const oldest=(a,b)=>(Date.parse(a.stageSince)||0)-(Date.parse(b.stageSince)||0);
+  by.ready.sort(cmp);by.appr.sort(oldest);by.parts.sort(cmp);by.work.sort(cmp);
+  const j=(...a)=>a.filter(Boolean).join(" · "),jobs=n=>n+(n===1?" job":" jobs");
+  const lane=(g,title,sub,cards,empty)=>`<section class="ql" data-lane><h2><i style="background:${G[g]}"></i>${title}<small>${sub}</small></h2>${cards||`<div class="empty">${empty}</div>`}</section>`;
+  const apprCards=by.appr.map(v=>qcard(v,{g:"appr",why:j(approvedText(v)||"Not approved yet",waited(v.stageSince)),techs:jobTechs(v)})).join("");
+  const partCards=by.parts.map(v=>qcard(v,{g:"parts",why:j(partsBar(v),approvedText(v)),techs:jobTechs(v)})).join("")
+    +(by.sublet.length?`<div class="qsub">At sublet · ${by.sublet.length}</div>`+by.sublet.map(v=>qcard(v,{g:"sublet",why:waited(v.stageSince),techs:jobTechs(v)})).join(""):"");
+  const readyH=by.ready.reduce((a,v)=>a+num(v.smAuthHoursLeft||v.smHoursLeft),0);
+  const readyCards=by.ready.map((v,i)=>qcard(v,{g:v.stage==="Diagnosis"?"diag":"ready",n:i+1,next:i===0,
+    why:j(dueText(v.promised)||waited(v.stageSince),v.stage==="Diagnosis"?"Diagnosis":partsBar(v),approvedText(v)!=="Approved"?approvedText(v):""),techs:jobTechs(v)})).join("");
+  const workCards=by.work.map(v=>qcard(v,{g:"work",why:j(num(v.smHoursDone)>0?`${fmtH(num(v.smHoursDone))} h done`:"",dueText(v.promised)),techs:jobTechs(v)})).join("");
+  main.innerHTML=`<div class="q q4">
+    ${lane("appr","Needs approval",jobs(by.appr.length),apprCards,"Nothing waiting on the customer.")}
+    ${lane("parts","Waiting on parts",jobs(by.parts.length+by.sublet.length)+" · approved",partCards,"No approved job is short on parts.")}
+    ${lane("ready","Ready for repairs",`${jobs(by.ready.length)} · ${fmtH(readyH)} h`,readyCards,"Nothing ready yet.")}
+    ${lane("work","In repair",`${jobs(by.work.length)}${by.done.length?` · ${by.done.length} finished`:""}`,workCards,"Nothing started yet.")}</div>`}
+function readyLegend(){$("legend").innerHTML=[["Needs approval",G.appr],["Waiting on parts",G.parts],["Ready",G.ready],["Diagnosis",G.diag],["In repair",G.work],["Sublet",G.sublet]]
+  .map(([n,c])=>`<span><i class="sw" style="background:${c}"></i>${n}</span>`).join("")+`<span><i class="sw" style="background:var(--bad);border-radius:50%"></i>Urgent</span><span><i class="sw" style="background:var(--warn);border-radius:50%"></i>Priority</span>`}
 function queueLegend(){$("legend").innerHTML=[["Ready",G.ready],["Diagnosis",G.diag],["Being worked",G.work],["Parts hold",G.parts],["Needs approval",G.appr],["Sublet",G.sublet],["Booked",G.book]]
   .map(([n,c])=>`<span><i class="sw" style="background:${c}"></i>${n}</span>`).join("")+`<span><i class="sw" style="background:var(--bad);border-radius:50%"></i>Urgent</span><span><i class="sw" style="background:var(--warn);border-radius:50%"></i>Priority</span>`}
 function fitLanes(){
@@ -446,19 +490,19 @@ function tick(){const n=new Date(),lobby=isLobby();
 function renderSync(){const el=$("sync");if(isLobby()||!syncInfo||!syncInfo.lastRun){el.hidden=true;return}
   const t=Date.parse(syncInfo.lastRun),stale=(Date.now()-t)/36e5>STALE_H;el.hidden=false;el.classList.toggle("stale",stale);
   el.querySelector("span").textContent=(stale?"Sync late · last ":"Synced ")+fmtTime(syncInfo.lastRun)}
-/* Views: the job queue (default), #schedule (5-day tech schedule), #lobby (customer board). */
-const viewOf=()=>location.hash==="#lobby"?"lobby":location.hash==="#schedule"?"schedule":"queue";
+/* Views: the job queue (default), #ready (approvals and parts board), #schedule (5-day tech schedule), #lobby (customer board). */
+const viewOf=()=>({"#lobby":"lobby","#schedule":"schedule","#ready":"ready"})[location.hash]||"queue";
 function render(){
   const view=viewOf(),lobby=view==="lobby",main=$("main");
   document.body.classList.toggle("lobby",lobby);
-  $("title").textContent=lobby?"Today at the shop":view==="schedule"?"Shop schedule":"Shop queue";
-  document.title=lobby?"Shop Lobby":view==="schedule"?"Shop Schedule":"Shop Queue";
-  $("legend").hidden=lobby;if(view==="schedule")legend();else if(view==="queue")queueLegend();
+  $("title").textContent=lobby?"Today at the shop":view==="schedule"?"Shop schedule":view==="ready"?"Ready for repairs":"Shop queue";
+  document.title=lobby?"Shop Lobby":view==="schedule"?"Shop Schedule":view==="ready"?"Ready Board":"Shop Queue";
+  $("legend").hidden=lobby;if(view==="schedule")legend();else if(view==="ready")readyLegend();else queueLegend();
   tick();renderSync();
   if(!loaded)return;
   if(lobby){renderLobby(main);return}
   clearTimeout(lobbyTimer);
-  if(view==="schedule"){renderTech(main);fitTech()}else{renderQueue(main);fitLanes()}}
+  if(view==="schedule"){renderTech(main);fitTech()}else if(view==="ready"){renderReady(main);fitLanes()}else{renderQueue(main);fitLanes()}}
 let rt=null;const soon=()=>{clearTimeout(rt);rt=setTimeout(render,150)};
 addEventListener("hashchange",()=>{lobbyPage=0;render()});
 addEventListener("resize",soon);
