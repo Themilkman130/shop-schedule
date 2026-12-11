@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from .shopmonkey import Client
+from .shopmonkey import Client, ShopMonkeyError
 
 
 def iso_utc(dt: datetime) -> str:
@@ -18,13 +18,21 @@ def fetch_snapshot(client: Client, cfg: dict, now: datetime) -> dict:
 
     statuses = client.list("workflow_status")
     users = client.list("user")
-    orders = client.list("order", where={"archived": False, "deleted": False})
+    # Ask only for orders in the statuses the boards show. The full open-order
+    # list passed 100 rows on Dec 9 and ShopMonkey's paging past the first page
+    # came back short every run, so the sync refused to write anything.
+    names = {s["id"]: s["name"] for s in statuses}
+    wanted = set(cfg["in_shop_statuses"]) | set(cfg["upcoming_statuses"])
+    wanted_ids = sorted(i for i, n in names.items() if n in wanted)
+    if not wanted_ids:
+        raise ShopMonkeyError("none of the configured workflow statuses exist in ShopMonkey")
+    orders = client.list("order", where={
+        "archived": False, "deleted": False, "workflowStatusId": {"in": wanted_ids},
+    })
     appointments = client.list("appointment", where={
         "startDate": {"gte": iso_utc(day0), "lt": iso_utc(until)},
     })
 
-    names = {s["id"]: s["name"] for s in statuses}
-    wanted = set(cfg["in_shop_statuses"]) | set(cfg["upcoming_statuses"])
     orders = [o for o in orders if names.get(o.get("workflowStatusId")) in wanted]
 
     # Labor lines for every in-shop order and every order an upcoming appointment points at.

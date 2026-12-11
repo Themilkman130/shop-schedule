@@ -60,14 +60,14 @@ class Client:
         raise ShopMonkeyError(f"GET {path} kept failing after retries")
 
     def list(self, path: str, where: dict | None = None, **extra) -> list[dict]:
-        """All rows of a list endpoint, following hasMore with skip.
+        """All rows of a list endpoint, paging with skip until the total is reached.
 
         A short read would make the sync delete cars that are still in the
         shop, so the result is checked against the total ShopMonkey reports
         and an incomplete list raises instead of being returned.
         """
         rows: dict[str, dict] = {}
-        skip, total = 0, None
+        skip, total, pages = 0, None, []
         while True:
             params = {"limit": PAGE, "skip": skip, "orderBy": json.dumps({"id": "asc"}), **extra}
             if where is not None:
@@ -77,13 +77,24 @@ class Client:
             meta = body.get("meta") or {}
             if isinstance(meta.get("total"), int):
                 total = meta["total"]
+            before = len(rows)
             for r in data:
                 rows[r["id"]] = r
+            added = len(rows) - before
+            pages.append(f"{len(data)}/{added} new")
             skip += len(data)
-            if not meta.get("hasMore") or not data:
+            if not data or added == 0:
+                break
+            # hasMore alone is not trusted: keep paging while ShopMonkey's own
+            # total says rows are still missing.
+            if not meta.get("hasMore") and (total is None or len(rows) >= total):
+                break
+            if len(pages) > 200:
                 break
         if total is not None and len(rows) < total:
-            raise ShopMonkeyError(f"GET {path}: got {len(rows)} of {total} rows; refusing to sync on a partial list")
+            raise ShopMonkeyError(
+                f"GET {path}: got {len(rows)} of {total} rows (pages: {', '.join(pages)}); "
+                "refusing to sync on a partial list")
         return list(rows.values())
 
     def by_ids(self, path: str, ids) -> list[dict]:
